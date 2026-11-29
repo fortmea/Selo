@@ -24,7 +24,10 @@ release over the old one).
    serves JIT and opens LiveContainer again (do not close Selo). If Selo does not open: switch to
    Selo › Apps › LiveContainer (long-press) › Enable JIT while LiveContainer waits. Check: an
    emulator runs at full speed, or JITProbe (Whetstone) reports JIT available.
-9. Optional: an emulator from Sources, then its menu › Enable JIT (asks before downloading
+9. Experiment (025): Settings › Device › Pair Again (Experimental). Does Settings › Privacy &
+   Security › Developer Mode list Pair with Selo? If so, type the code from the notification;
+   Device should then show Connected. Report what you saw either way.
+10. Optional: an emulator from Sources, then its menu › Enable JIT (asks before downloading
    the disk image).
 
 Report: how far each step got and the sentence shown when something failed (a screenshot of

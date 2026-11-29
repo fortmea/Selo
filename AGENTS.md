@@ -128,9 +128,10 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
    ends it, so its record is saved first. To confirm: installd finishes
    the install after Selo is ended. Refreshing its own profile through
    misagent does not reinstall.
-4. **Standalone pairing** (optional): advertising the pairable host through
-   the system's Bonjour without the multicast entitlement, with Developer
-   Mode's "Pair with …" entry appearing.
+4. **Standalone pairing** (built as an experiment, 025): Settings › Device ›
+   Pair Again registers the pairable host with `DNSServiceRegister`
+   (`core/src/dnssd.rs`, `NSBonjourServices`); to confirm: whether Developer
+   Mode lists "Pair with Selo" for it.
 5. **LocalDevVPN + Selo**: the VPN check (a datagram to 10.7.0.1 at the
    socket's own port comes back) and the tunnel from a native app.
 

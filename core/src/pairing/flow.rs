@@ -54,9 +54,25 @@ pub fn new_code() -> String {
     format!("{:06}", rand::random::<u32>() % 1_000_000)
 }
 
-pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<PairingRecord, String> {
-    let identity = HostIdentity::load_or_create(&state::path("host.plist"))
-        .map_err(|e| format!("cannot save the host identity: {e}"))?;
+/// How the pairable host is announced: rootshell's raw mDNS (the installer:
+/// rootshell has the multicast entitlement), or the system's Bonjour (the
+/// app: no entitlement; 025, untested on device).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Announce {
+    Raw,
+    #[cfg(target_vendor = "apple")]
+    System,
+}
+
+/// What keeps the announcement up until it is dropped.
+enum Advertised {
+    Raw(mdns::Advert),
+    #[cfg(target_vendor = "apple")]
+    System { _registration: crate::dnssd::Registration },
+}
+
+/// rootshell's raw announcement, with this device's Wi-Fi address.
+fn raw_advert(identity: &HostIdentity, port: u16) -> Result<mdns::Advert, String> {
     let (addresses, from) = mdns::own_addresses();
     if addresses.is_empty() {
         return Err("Selo cannot tell this device's Wi-Fi address. Connect to Wi-Fi and paste the install \
@@ -64,6 +80,36 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<PairingRecord, 
     }
     let shown: Vec<String> = addresses.iter().map(|a| std::net::Ipv4Addr::from(*a).to_string()).collect();
     logf!("pair: this device's address {} (from {from})", shown.join(", "));
+    let label = format!("selo-{}", &identity.identifier.to_lowercase().replace('-', "")[..8]);
+    mdns::Advert::start(mdns::Announcement {
+        service: format!("{}.local", host::SERVICE_TYPE), instance: identity.identifier.clone(),
+        host: format!("{label}.local"), addresses, port, txt: host::txt_records(identity, DISPLAY_NAME),
+    }).map_err(|e| if mdns::refused(&e) {
+        logf!("pair: the announcement was refused ({e}): no Local Network access");
+        LOCAL_NETWORK.to_string()
+    } else {
+        format!("cannot announce the pairing host on the network: {e}")
+    })
+}
+
+impl Advertised {
+    /// Raw mDNS is sent again now and then; Bonjour keeps its own.
+    fn again(&self) {
+        match self {
+            Advertised::Raw(advert) => {
+                if let Err(e) = advert.announce() {
+                    logf!("pair: announcing again failed: {e}");
+                }
+            }
+            #[cfg(target_vendor = "apple")]
+            Advertised::System { .. } => {}
+        }
+    }
+}
+
+pub async fn run(events: mpsc::UnboundedSender<Event>, how: Announce) -> Result<PairingRecord, String> {
+    let identity = HostIdentity::load_or_create(&state::path("host.plist"))
+        .map_err(|e| format!("cannot save the host identity: {e}"))?;
     let port = loop {
         let p = 49200 + rand::random::<u16>() % 12000;
         if p != 62078 && !crate::net::in_use(p) {
@@ -71,16 +117,12 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<PairingRecord, 
         }
     };
     let listener = TcpListener::bind(port).map_err(|e| format!("cannot listen for the device: {e}"))?;
-    let label = format!("selo-{}", &identity.identifier.to_lowercase().replace('-', "")[..8]);
-    let advert = mdns::Advert::start(mdns::Announcement {
-        service: format!("{}.local", host::SERVICE_TYPE), instance: identity.identifier.clone(),
-        host: format!("{label}.local"), addresses, port, txt: host::txt_records(&identity, DISPLAY_NAME),
-    }).map_err(|e| if mdns::refused(&e) {
-        logf!("pair: the announcement was refused ({e}): no Local Network access");
-        LOCAL_NETWORK.to_string()
-    } else {
-        format!("cannot announce the pairing host on the network: {e}")
-    })?;
+    let advert = match how {
+        Announce::Raw => Advertised::Raw(raw_advert(&identity, port)?),
+        #[cfg(target_vendor = "apple")]
+        Announce::System => Advertised::System { _registration: crate::dnssd::Registration::new(&identity.identifier,
+            host::SERVICE_TYPE, port, &host::txt_records(&identity, DISPLAY_NAME))? },
+    };
     logf!("pair: announced {} on port {port}", identity.identifier);
     let _ = events.send(Event::Waiting);
 
@@ -92,9 +134,7 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<PairingRecord, 
             .ok_or("Settings did not connect within 10 minutes")?;
         let accepted = rt::time::timeout(Duration::from_secs(3).min(left), listener.accept()).await;
         if announced.elapsed() >= ANNOUNCE_EVERY {
-            if let Err(e) = advert.announce() {
-                logf!("pair: announcing again failed: {e}");
-            }
+            advert.again();
             announced = Instant::now();
         }
         let Ok(accepted) = accepted else { continue };
@@ -106,7 +146,9 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<PairingRecord, 
         let issue = move || async move {
             let code = new_code();
             let spaced = format!("{} {}", &code[..3], &code[3..]);
-            osc::notify(&format!("Pairing code {spaced}"), &format!("Type {spaced} in Settings to pair with {DISPLAY_NAME}."));
+            if how == Announce::Raw {
+                osc::notify(&format!("Pairing code {spaced}"), &format!("Type {spaced} in Settings to pair with {DISPLAY_NAME}."));
+            }
             let _ = events_for_code.send(Event::Code { code: code.clone() });
             code
         };
@@ -118,7 +160,9 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<PairingRecord, 
                     .map_err(|e| format!("paired, but the record could not be saved: {e}"))?;
                 logf!("pair: paired with {} ({})", record.peer.name, record.peer.model);
                 let _ = events.send(Event::Paired { name: record.peer.name.clone() });
-                osc::notify("Paired", "Go back to rootshell: the installer goes on.");
+                if how == Announce::Raw {
+                    osc::notify("Paired", "Go back to rootshell: the installer goes on.");
+                }
                 drop(advert);
                 return Ok(record);
             }

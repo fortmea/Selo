@@ -192,7 +192,7 @@ async fn pair() -> Result<PairingRecord, String> {
             }
         }
     });
-    let result = flow::run(tx).await;
+    let result = flow::run(tx, flow::Announce::Raw).await;
     watcher.abort();
     result
 }

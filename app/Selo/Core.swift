@@ -1,5 +1,6 @@
 import Observation
 import UIKit
+import UserNotifications
 
 /// Selo's core (the Rust library): operations by name, answered with JSON
 /// (specs/004-apple-account/contracts/ffi.md). An operation run as a task
@@ -182,6 +183,15 @@ final class Core {
                 self.returnTo = nil
                 UIApplication.shared.open(returnTo)
             }
+            return
+        }
+        if event["kind"] as? String == "notify" {
+            // Seen over Settings while the user pairs.
+            let content = UNMutableNotificationContent()
+            content.title = event["title"] as? String ?? ""
+            content.body = event["body"] as? String ?? ""
+            content.interruptionLevel = .timeSensitive
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
             return
         }
         guard task != nil else { return }

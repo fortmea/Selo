@@ -37,7 +37,7 @@ host tests pass · `device` confirmed on a device by the owner
 | 022 | [Export the Pairing File](022-export-pairing/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
 | 023 | [Catalog Details](023-catalog-details/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
 | 024 | [Install Queue](024-install-queue/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
-| 025 | Standalone pairing through the system's Bonjour (AGENTS unknown 4) | 003 | — (deferred: needs a device experiment first) | |
+| 025 | [Standalone pairing](025-standalone-pairing/spec.md): pair again from Selo with the system's Bonjour (experimental) | 003 | built | [batch 2](004-apple-account/quickstart.md) |
 | 026 | [JIT scripts](026-jit-scripts/spec.md): LiveContainer's JIT link and scripts (iOS 26+/27) | 009 | built | [batch 2](004-apple-account/quickstart.md) |
 
 ## Order and rules
@@ -73,3 +73,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: LiveContainer JIT, third try (alpha.13): read how it works on iOS 26+ (StikDebug only; SideStore does not; per-app scripts on A15+/M2+; universal.js protocol); Selo now attaches to every running LiveContainer process and logs them. Proposed 026 (custom JIT scripts).
 - 2026-11-29: 013–024 and 026 built (owner: do every suggestion); 025 deferred. JIT on iOS 26+/27: LiveContainer's apps send their own JIT script (universal.js command 2); Selo now runs scripts in JavaScriptCore and answers LiveContainer's JIT enabler link (alpha.14).
 - 2026-11-29: alpha.14 on the owner's device: LiveContainer said "JIT acquisition will continue in StikDebug" and nothing happened: its link has no pid at first. Selo now serves by bundle id and lets the later request (pid + script) replace the session (alpha.15).
+- 2026-11-29: 025 built as an experiment (owner: do the suggestions now): Pair Again in Settings, announced with the system's Bonjour (alpha.16).

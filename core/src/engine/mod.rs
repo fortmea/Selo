@@ -178,6 +178,7 @@ async fn run(op: &str, r: &Value) -> Result<Value, String> {
         "refresh" => apps::refresh(r["bundleId"].as_str()).await,
         "update" => apps::update(text(r, "bundleId")?).await,
         "delete" => apps::delete(text(r, "bundleId")?).await,
+        "pair" => pair().await,
         "storage" => apps::storage(),
         "clearCache" => apps::clear_cache(),
         "exportPairing" => export_pairing(text(r, "folder")?),
@@ -236,6 +237,37 @@ fn export_pairing(folder: &str) -> Result<Value, String> {
     let path = PathBuf::from(folder).join("Selo-Pairing.plist");
     std::fs::write(&path, record()?.to_remote_only_xml()).map_err(|e| e.to_string())?;
     Ok(json!({"path": path}))
+}
+
+/// Pairs this device again from Selo (025, untested on device): the pairable
+/// host is announced with the system's Bonjour; the user taps "Pair with
+/// Selo" in Settings › Developer Mode and types the code Selo shows (and
+/// posts as a notification). The record replaces Documents/Pairing.plist.
+async fn pair() -> Result<Value, String> {
+    use crate::pairing::flow::{self, Announce, Event};
+    let documents = setup()?.documents.clone();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    keep_alive(true);
+    let (result, ()) = tokio::join!(flow::run(tx, Announce::System), async {
+        while let Some(event) = rx.recv().await {
+            match event {
+                Event::Waiting => step("Open Settings › Privacy & Security › Developer Mode and tap Pair with Selo. \
+                                        Leave Selo in the background."),
+                Event::Code { code } => {
+                    let spaced = format!("{} {}", &code[..3], &code[3..]);
+                    emit(json!({"kind": "notify", "title": format!("Pairing code {spaced}"),
+                                "body": format!("Type {spaced} in Settings to pair with Selo.")}));
+                    step(format!("Type {spaced} in Settings."));
+                }
+                Event::WrongCode { attempts_left } => step(format!("Wrong code; {attempts_left} tries left. Tap Pair with Selo again.")),
+                Event::Paired { name } => step(format!("Paired with {name}.")),
+            }
+        }
+    });
+    keep_alive(false);
+    let record = result?;
+    std::fs::write(documents.join("Pairing.plist"), record.to_xml()).map_err(|e| e.to_string())?;
+    Ok(json!(format!("Paired with {}. Selo uses the new pairing from now on.", record.peer.name)))
 }
 
 // --- Apple ID -----------------------------------------------------------

@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 /// The Apple ID, the device, signing (certificates, App IDs), what the
 /// installer delivered and how Selo was installed. Checked again every time
@@ -71,8 +72,16 @@ struct SettingsView: View {
                     if let device { DeviceRows(status: device) }
                     Button("Check again") { checkDevice() }
                         .disabled(device == .checking)
+                    Button("Pair Again (Experimental)") {
+                        Task {
+                            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                            await core.run("Pairing", ["op": "pair"])
+                        }
+                    }
                 } header: {
                     Text("Device")
+                } footer: {
+                    Text("Pair Again replaces the pairing file without rootshell, if Settings › Developer Mode lists Pair with Selo. The code comes as a notification.")
                 }
                 Section {
                     ForEach(items) { ItemRow(item: $0) }
