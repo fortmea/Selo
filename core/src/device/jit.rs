@@ -71,12 +71,26 @@ async fn cryptexd(session: &Session, routine: &str, argv: Xpc, files: &[(u64, &[
     }
 }
 
+/// Whether a developer disk image is mounted: the debugger's service is
+/// there (whoever mounted it: Selo, StikDebug, Xcode), or cryptexd lists
+/// Apple's DDI cryptex.
 pub async fn ddi_installed(session: &Session) -> Result<bool, String> {
+    if session.port(&[DEBUG_PROXY]).is_ok() {
+        return Ok(true);
+    }
     let argv = cryptexd(session, "copy-installed", d(vec![]), &[]).await?;
-    Ok(argv.as_ref().and_then(Value::as_dictionary).and_then(|a| get(a, "remote-cryptex-array"))
+    let ids: Vec<String> = argv.as_ref().and_then(Value::as_dictionary).and_then(|a| get(a, "remote-cryptex-array"))
         .and_then(Value::as_array).into_iter().flatten()
-        .any(|c| c.as_dictionary().and_then(|c| get(c, "remote-cryptex-identifier")).and_then(Value::as_string)
-             == Some(DDI_IDENTIFIER)))
+        .filter_map(|c| c.as_dictionary().and_then(|c| get(c, "remote-cryptex-identifier")).and_then(Value::as_string))
+        .map(str::to_string).collect();
+    logf!("jit: installed cryptexes: {ids:?}");
+    Ok(ids.iter().any(|id| id == DDI_IDENTIFIER))
+}
+
+/// cryptexd's answer when an image is mounted already (errno 17, EEXIST:
+/// "mkdir custom mount path: /System/Developer [17: File exists]").
+fn already_mounted(error: &str) -> bool {
+    error.contains("File exists") || error.contains("errno 17")
 }
 
 /// The build identity whose variant is the developer disk image cryptex.
@@ -129,7 +143,7 @@ pub async fn ddi_download_size() -> Result<u64, String> {
     Ok(total)
 }
 
-/// Downloads (once, kept in ~/.baristore/ddi) the manifest and its payloads.
+/// Downloads (once, kept in the core's ddi/ folder) the manifest and its payloads.
 async fn ddi_files(progress: &dyn Fn(String)) -> Result<(Dictionary, Vec<Vec<u8>>), String> {
     let dir = state::path("ddi");
     crate::rootshell::files::make_dirs(&dir).map_err(|e| e.to_string())?;
@@ -256,8 +270,11 @@ pub async fn ensure_ddi(session: &Session, progress: &dyn Fn(String)) -> Result<
         argv.push((key, Xpc::FileTransfer { id: i as u64 + 1, size: files[i].len() as u64 }));
     }
     let transfers: Vec<(u64, &[u8])> = files.iter().enumerate().map(|(i, f)| (i as u64 + 1, *f)).collect();
-    cryptexd(session, "install", d(argv), &transfers).await?;
-    logf!("jit: developer disk image installed");
+    match cryptexd(session, "install", d(argv), &transfers).await {
+        Ok(_) => logf!("jit: developer disk image installed"),
+        Err(e) if already_mounted(&e) => logf!("jit: a developer disk image is mounted already ({e})"),
+        Err(e) => return Err(e),
+    }
     Ok(true)
 }
 
@@ -519,6 +536,13 @@ pub async fn enable(session: &Session, bundle_id: &str, name: &str, progress: &d
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_mounted_image_is_not_an_error() {
+        assert!(super::already_mounted("cryptexd install: mkdir custom mount path: /System/Developer [17: File exists]"));
+        assert!(super::already_mounted("cryptexd install failed (errno 17)"));
+        assert!(!super::already_mounted("cryptexd install failed (errno 1)"));
+    }
+
     use super::*;
 
     #[test]

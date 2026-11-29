@@ -142,6 +142,12 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
 - 2026-11-29: a free Apple ID used by other tools can have all 10 App IDs
   taken; the installer then offers one of an app not on the device (alpha.5).
 
+- 2026-11-29: JIT with a developer disk image already mounted by another
+  tool: cryptexd's install answers "mkdir custom mount path:
+  /System/Developer [17: File exists]"; the image counts as installed when
+  the debugger service (`com.apple.internal.dt.remote.debugproxy`) is
+  listed (alpha.9).
+
 ## Facts carried over from BariStore (device-proven unless marked)
 
 Read BariStore's AGENTS.md for the full record; these are the ones Selo
