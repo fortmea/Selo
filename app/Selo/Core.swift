@@ -99,6 +99,17 @@ final class Core {
         }
     }
 
+    /// Runs `request` as a task, ending first the task running (and its
+    /// outcome sheet).
+    func replace(_ title: String, _ request: [String: Any]) async {
+        if task != nil {
+            if outcome == nil { cancel() }
+            while outcome == nil && task != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            dismiss()
+        }
+        await run(title, request)
+    }
+
     func dismiss() {
         (task, outcome) = (nil, nil)
     }

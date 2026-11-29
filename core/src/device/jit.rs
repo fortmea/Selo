@@ -556,7 +556,7 @@ pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &s
                     progress: &dyn Fn(String), serving: &dyn Fn(bool)) -> Result<String, String>
 {
     if stay {
-        return serve_running(session, app_path, name, progress, serving).await;
+        return serve_running(session, app_path, name, &Driver::Universal, progress, serving).await;
     }
     let script = script_for(name);
     progress(format!("Starting {name}"));
@@ -628,10 +628,10 @@ async fn attach(session: &Session, pid: u64) -> Result<Gdb, String> {
 
 /// The app's processes already running (LiveContainer: its own, and the one
 /// an app runs in when it does not use LiveContainer's bundle ID), each
-/// served by Selo's universal driver (as StikDebug serves the pid
-/// LiveContainer hands it) until it quits or detaches.
-async fn serve_running(session: &Session, app_path: &str, name: &str, progress: &dyn Fn(String),
-                       serving: &dyn Fn(bool)) -> Result<String, String> {
+/// served by `driver` (as StikDebug serves the app LiveContainer names)
+/// until it quits or detaches.
+pub async fn serve_running(session: &Session, app_path: &str, name: &str, driver: &Driver,
+                           progress: &dyn Fn(String), serving: &dyn Fn(bool)) -> Result<String, String> {
     progress(format!("Looking for {name} running"));
     let pids = running_pids(session, app_path).await?;
     if pids.is_empty() {
@@ -643,7 +643,7 @@ async fn serve_running(session: &Session, app_path: &str, name: &str, progress: 
     serving(true);
     let ends = futures_util::future::join_all(pids.iter().map(|(pid, path)| async move {
         logf!("jit: serving {pid} ({path})");
-        let end = drive(session, *pid, &Driver::Universal).await;
+        let end = drive(session, *pid, driver).await;
         logf!("jit: {pid}: {}", end.as_ref().err().map_or("ended", String::as_str));
         end
     })).await;

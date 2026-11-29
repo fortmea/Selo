@@ -173,7 +173,13 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   `get_pid`, `log`, `prepare_memory_region`, `hasTXM`, `resume_app`,
   `take_screenshot`. Selo runs scripts in JavaScriptCore with these
   (`device/script.rs`, its own driver `assets/jit/universal.js`) and answers
-  `stikdebug://enable-jit` (026, alpha.14, to confirm). Sources: livecontainer.github.io/docs/guides/jit-support,
+  `stikdebug://enable-jit` (026, alpha.14). On the device (alpha.14) Selo
+  did nothing: LiveContainer (read 2026-11-29, behaviour only) opens
+  `stikjit://enable-jit?bundle-id=<its own id>` with no pid when an app
+  starts (the enabler finds the process), and later, from the app's
+  process, `…&pid=<pid>&script-data=<script>`. Selo now takes both: no pid
+  serves the bundle's running processes; a newer request replaces the
+  running JIT session (alpha.15, to confirm). Sources: livecontainer.github.io/docs/guides/jit-support,
   github.com/StikDebug/StikJIT/blob/main/INTEGRATION.md.
 
 ## Facts carried over from BariStore (device-proven unless marked)

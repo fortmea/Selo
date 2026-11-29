@@ -1120,29 +1120,43 @@ pub fn clear_cache() -> Result<Json, String> {
     Ok(json!(format!("{} MB freed.", freed / 1_000_000)))
 }
 
+/// A script as the link carries it: base64 (StikDebug's documented form),
+/// else the script's text itself.
+fn script_text(data: &str) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()
+        .and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| data.to_string())
+}
+
 /// JIT another app asked for through Selo's JIT link (LiveContainer's JIT
 /// enabler): process `pid` of `bundle_id`, served with the script it named
 /// or gave (base64), Selo's universal driver otherwise.
-pub async fn jit_pid(bundle_id: &str, pid: u64, script_name: Option<&str>, script_data: Option<&str>)
+pub async fn jit_pid(bundle_id: &str, pid: Option<u64>, script_name: Option<&str>, script_data: Option<&str>)
     -> Result<Json, String>
 {
     use crate::device::jit::Driver;
     let driver = match (script_data, script_name) {
-        (Some(data), _) => {
-            use base64::Engine;
-            let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim())
-                .map_err(|_| "The app's JIT script cannot be read.".to_string())?;
-            Driver::Custom(String::from_utf8_lossy(&bytes).into_owned())
-        }
+        (Some(data), _) if !data.trim().is_empty() => Driver::Custom(script_text(data)),
         (None, Some("legacy.js")) => Driver::Legacy,
         _ => Driver::Universal,
     };
     let name = installed().into_iter().find(|i| i.bundle_id == bundle_id).map_or_else(|| bundle_id.to_string(), |i| i.name);
-    logf!("jit: {bundle_id} asks JIT for pid {pid} ({})", match &driver {
-        Driver::Universal => "universal", Driver::Legacy => "legacy", Driver::Custom(_) => "its own script" });
+    logf!("jit: {bundle_id} asks JIT for pid {pid:?} ({})", match &driver {
+        Driver::Universal => "universal".to_string(), Driver::Legacy => "legacy".into(),
+        Driver::Custom(s) => format!("its own script, {} bytes", s.len()) });
     let session = jit_session().await?;
     let serving = |on: bool| super::keep_alive(on);
-    crate::device::jit::serve_pid(&session, pid, &name, driver, &|t| step(t), &serving).await.map(Json::String)
+    match pid {
+        Some(pid) => crate::device::jit::serve_pid(&session, pid, &name, driver, &|t| step(t), &serving).await,
+        // LiveContainer names itself, not a process (StikDebug finds it).
+        None => {
+            let app_path = services::installed_apps(&session).await?.iter()
+                .find(|d| d.get("CFBundleIdentifier").and_then(Value::as_string) == Some(bundle_id))
+                .and_then(|d| d.get("Path")).and_then(Value::as_string).map(str::to_string)
+                .ok_or_else(|| format!("{bundle_id} is not on this device."))?;
+            crate::device::jit::serve_running(&session, &app_path, &name, &driver, &|t| step(t), &serving).await
+        }
+    }.map(Json::String)
 }
 
 #[cfg(test)]
@@ -1189,6 +1203,12 @@ mod tests {
         assert_eq!(order, [("com.google.ios.youtube.T", true, true), ("com.google.ios.youtube2.T", false, true),
                            ("com.google.ios.youtubemusic.T", false, false), ("com.gone.T", false, false),
                            ("com.other.T", true, false)]);
+    }
+
+    #[test]
+    fn scripts_come_as_base64_or_text() {
+        assert_eq!(script_text("bG9nKCdoaScp"), "log('hi')");
+        assert_eq!(script_text("log('hi');"), "log('hi');");
     }
 
     #[test]

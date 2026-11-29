@@ -38,11 +38,14 @@ struct SeloApp: App {
             tab = 0
             incoming = link
         case let .jit(bundleId, pid, scriptName, scriptData)?:
-            var request: [String: Any] = ["op": "jitPid", "bundleId": bundleId, "pid": pid]
+            var request: [String: Any] = ["op": "jitPid", "bundleId": bundleId]
+            request["pid"] = pid
             request["scriptName"] = scriptName
             request["scriptData"] = scriptData
             core.returnTo = Link.returnURL(for: bundleId)
-            Task { await core.run("JIT", request) }
+            // A newer request replaces a JIT session still running (LiveContainer
+            // asks again from the app's own process).
+            Task { await core.replace("JIT", request) }
         case nil:
             break
         }

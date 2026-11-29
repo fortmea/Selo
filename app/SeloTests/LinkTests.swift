@@ -9,7 +9,10 @@ struct LinkTests {
         #expect(Link.returnURL(for: "com.kdt.livecontainer.T") == URL(string: "livecontainer://"))
         let named = Link(URL(string: "selo://jit?bundle-id=a.b&pid=7&script-name=universal.js")!)
         #expect(named == .jit(bundleId: "a.b", pid: 7, scriptName: "universal.js", scriptData: nil))
-        #expect(Link(URL(string: "stikdebug://enable-jit?bundle-id=a.b")!) == nil)
+        // What LiveContainer opens first: itself only.
+        #expect(Link(URL(string: "stikjit://enable-jit?bundle-id=com.kdt.livecontainer.T")!)
+            == .jit(bundleId: "com.kdt.livecontainer.T", pid: nil, scriptName: nil, scriptData: nil))
+        #expect(Link(URL(string: "stikjit://enable-jit?pid=4")!) == nil)
     }
 
     @Test func sourcesAndInstalls() {
