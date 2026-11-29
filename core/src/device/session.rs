@@ -64,6 +64,11 @@ pub fn host_uuid() -> [u8; 16] {
 /// file is not from this start.
 static WIFI: OnceLock<Option<bool>> = OnceLock::new();
 
+/// Whether the device was on Wi-Fi as the installer started (None: unknown).
+pub fn wifi_at_start() -> Option<bool> {
+    WIFI.get().copied().flatten()
+}
+
 /// Notes `WIFI`, at the store's start.
 pub fn note_wifi() {
     let path = state::path("ifconfig.txt");

@@ -39,6 +39,35 @@ fn plain(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).map(|c| if c == ';' { ',' } else { c }).collect()
 }
 
+/// `text` broken into lines of at most `width` characters, at spaces when
+/// it can; a word longer than a line is cut.
+pub fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            let mut word: Vec<char> = word.chars().collect();
+            while word.len() > width {
+                if !line.is_empty() {
+                    lines.push(std::mem::take(&mut line));
+                }
+                lines.push(word.drain(..width).collect());
+            }
+            let word: String = word.into_iter().collect();
+            let len = line.chars().count();
+            if len > 0 && len + 1 + word.chars().count() > width {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(&word);
+        }
+        lines.push(line);
+    }
+    lines
+}
+
 /// A notification with `title` and `body`.
 pub fn notify(title: &str, body: &str) {
     say(&format!("\x1b]777;notify;{};{}\x07", plain(title), plain(body)));
@@ -46,6 +75,24 @@ pub fn notify(title: &str, body: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::wrap;
+
+    #[test]
+    fn lines_fit_the_terminal() {
+        let long = "Type the code in Settings › Privacy & Security › Developer Mode › Pair with Selo, \
+                    then come back here: io.github.fortmea.Selo.ABCDE12345-is-a-very-long-identifier-indeed";
+        let lines = wrap(long, 34);
+        assert!(lines.len() > 3);
+        assert!(lines.iter().all(|l| l.chars().count() <= 34), "{lines:?}");
+        assert_eq!(lines.join(" ").replace(' ', ""), long.replace(' ', ""));
+    }
+
+    #[test]
+    fn paragraphs_and_empty_lines_stay() {
+        assert_eq!(wrap("a\n\nb", 34), vec!["a", "", "b"]);
+        assert_eq!(wrap("", 34), vec![""]);
+    }
+
     #[test]
     fn sequences() {
         assert_eq!(super::plain("a;b\x07c\x1bd"), "a,bcd");

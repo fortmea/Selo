@@ -35,6 +35,18 @@ const SOON_EVERY_MS: u64 = 20;
 const STALL: Duration = Duration::from_secs(2);
 /// How long a new connection may take to say its first bytes.
 const FIRST_BYTES_MS: u32 = 300;
+/// How much later than asked a wait may end (see `near`).
+const LATE_MS: u32 = 50;
+
+/// Whether a receive time limit in place, `current` ms (0: none), serves
+/// for a wait of `wanted` ms: no shorter than half of it, and no longer than
+/// it by more than `LATE_MS` (or by `wanted` itself, for short looks).
+/// Setting a limit is a call to rootshell of its own, and the time left
+/// until the next knock or timer changes by the millisecond: when every
+/// receive set its own, a transfer took two calls per receive.
+fn near(current: u32, wanted: u32) -> bool {
+    current != 0 && current >= wanted / 2 && current <= wanted + wanted.min(LATE_MS)
+}
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -53,7 +65,7 @@ pub struct Sock {
     pub fd: i32,
     incoming: Mutex<Incoming>,
     wanted: AtomicBool,
-    /// The receive time limit rootshell has for it (u32::MAX: unknown).
+    /// The receive time limit rootshell has for it (0: none).
     limit_ms: Mutex<u32>,
 }
 
@@ -72,7 +84,7 @@ impl Sock {
 
     fn set_limit(&self, ms: u32) -> rs::Result<()> {
         let mut limit = lock(&self.limit_ms);
-        if *limit != ms {
+        if !near(*limit, ms) {
             rs::set_recv_timeout(self.fd, ms)?;
             *limit = ms;
         }
@@ -82,7 +94,9 @@ impl Sock {
     /// One receive, waiting `ms` at most. Whether anything happened.
     fn fill(&self, ms: u32) -> bool {
         let mut chunk = [0u8; rs::MOST_RECEIVED];
+        let asked = Instant::now();
         let got = self.set_limit(ms.max(1)).and_then(|()| rs::recv(self.fd, &mut chunk));
+        super::waited(*lock(&self.limit_ms), asked.elapsed());
         let waker = {
             let mut i = lock(&self.incoming);
             match got {
@@ -292,6 +306,7 @@ thread_local! {
     static READERS: RefCell<Vec<Weak<Sock>>> = const { RefCell::new(Vec::new()) };
     static DOORS: RefCell<Vec<Weak<Door>>> = const { RefCell::new(Vec::new()) };
     static SLEEPER: Cell<i32> = const { Cell::new(-1) };
+    static SLEEPER_LIMIT: Cell<u32> = const { Cell::new(0) };
     static CURSOR: Cell<usize> = const { Cell::new(0) };
     static LAST_TURN: Cell<Option<Instant>> = const { Cell::new(None) };
     /// Until when listeners are knocked on every `SOON_EVERY_MS`.
@@ -312,8 +327,38 @@ fn idle(wait: Duration) {
         }
     }
     let mut buf = [0u8; 16];
-    if rs::set_recv_timeout(fd, ms).and_then(|()| rs::recv(fd, &mut buf)).is_err_and(|e| e.0 != errno::EAGAIN) {
+    let set = if near(SLEEPER_LIMIT.with(Cell::get), ms) {
+        Ok(())
+    } else {
+        rs::set_recv_timeout(fd, ms).map(|()| SLEEPER_LIMIT.with(|c| c.set(ms)))
+    };
+    let asked = Instant::now();
+    if set.and_then(|()| rs::recv(fd, &mut buf)).is_err_and(|e| e.0 != errno::EAGAIN) {
         std::thread::sleep(wait);
+    }
+    super::waited(SLEEPER_LIMIT.with(Cell::get).max(ms), asked.elapsed());
+}
+
+/// The sockets a task waits to read.
+fn waiting_readers() -> Vec<Arc<Sock>> {
+    READERS.with(|r| {
+        let mut r = r.borrow_mut();
+        let mut live: Vec<Arc<Sock>> = r.iter().filter_map(Weak::upgrade)
+            .filter(|s| s.wanted.load(Ordering::SeqCst)).collect();
+        live.sort_by_key(|s| Arc::as_ptr(s) as usize);
+        live.dedup_by_key(|s| Arc::as_ptr(s) as usize);
+        *r = live.iter().map(Arc::downgrade).collect();
+        live
+    })
+}
+
+/// One short look at every socket a task waits to read, before a time
+/// limit is called run out (`time::timeout`): while the program was held
+/// (a connect, a computation), what came was left in rootshell, and a
+/// look at once (`turn`) reads only one of several sockets.
+pub(crate) fn look() {
+    for s in waiting_readers() {
+        s.fill(1);
     }
 }
 
@@ -344,15 +389,7 @@ pub fn turn(deadline: Option<Instant>) {
         }
         limit = limit.min(door.next_knock());
     }
-    let readers: Vec<Arc<Sock>> = READERS.with(|r| {
-        let mut r = r.borrow_mut();
-        let mut live: Vec<Arc<Sock>> = r.iter().filter_map(Weak::upgrade)
-            .filter(|s| s.wanted.load(Ordering::SeqCst)).collect();
-        live.sort_by_key(|s| Arc::as_ptr(s) as usize);
-        live.dedup_by_key(|s| Arc::as_ptr(s) as usize);
-        *r = live.iter().map(Arc::downgrade).collect();
-        live
-    });
+    let readers = waiting_readers();
     let now = Instant::now();
     if readers.is_empty() {
         if !quick && limit > now {
@@ -372,5 +409,18 @@ pub fn turn(deadline: Option<Instant>) {
         if s.fill(wait) || Instant::now() >= limit {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A limit in place serves while near the wait asked for: never much
+    /// longer, short looks stay short, and no limit never serves.
+    #[test]
+    fn limits_are_kept_while_near() {
+        use super::near;
+        assert!(near(150, 140) && near(150, 100) && !near(150, 99) && !near(150, 302));
+        assert!(near(400, 399) && near(1, 1) && near(2, 1) && !near(3, 1) && !near(40, 4));
+        assert!(!near(0, 1) && !near(0, 400));
     }
 }

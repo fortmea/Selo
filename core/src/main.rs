@@ -17,7 +17,7 @@ use selo_core::apple::portal::{Portal, Team};
 use selo_core::device::{services, session::{self, Session}};
 use selo_core::pairing::{flow, record::PairingRecord};
 use selo_core::rootshell::osc::{say, style, BOLD, GREEN};
-use selo_core::{logf, rootshell, rt, state};
+use selo_core::{logf, mdns, rootshell, rt, state};
 
 #[cfg(target_arch = "wasm32")]
 #[global_allocator]
@@ -140,8 +140,36 @@ async fn open(record: &PairingRecord) -> Result<Session, String> {
     }
 }
 
+/// iOS asks whether rootshell may use the local network only while it is
+/// in front, and pairing's announcement is its first local-network send:
+/// a question to the mDNS group makes iOS ask now (BariStore 1.2.3, its
+/// issue #10). Refused, the user is told where to allow it.
+fn local_network_first() {
+    match mdns::local_network() {
+        Ok(()) => return,
+        Err(e) if mdns::refused(&e) => logf!("pair: no Local Network access yet ({e})"),
+        Err(e) => {
+            logf!("pair: the local network check failed ({e})");
+            return;
+        }
+    }
+    ui::text("Pairing needs the local network: tap Allow when rootshell asks. Not asked? Turn it on in \
+              Settings › Privacy & Security › Local Network › rootshell.");
+    let _ = ui::ask("Then press Return.");
+    match mdns::local_network() {
+        Ok(()) => logf!("pair: Local Network allowed"),
+        Err(e) => {
+            logf!("pair: still no Local Network access ({e})");
+            ui::hint("Still off: pairing cannot work.");
+        }
+    }
+}
+
 async fn pair() -> Result<PairingRecord, String> {
     ui::step("Pairing with this device");
+    local_network_first();
+    ui::hint("While you are in Settings, rootshell must keep running: Location Diary Mode on, and Location \
+              access for rootshell set to While Using the App.");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let watcher = rt::spawn(async move {
         while let Some(event) = rx.recv().await {

@@ -133,6 +133,26 @@ impl Drop for Advert {
     }
 }
 
+/// Whether iOS lets rootshell use the local network: a question to the
+/// mDNS group, sent as the announcement is. iOS asks the user once ("find
+/// and connect to devices on your local network"), only while rootshell is
+/// in front; until it is allowed, such a send fails at once with
+/// EHOSTUNREACH, which rootshell answers as its 50 (WasmUDPSocket,
+/// Errno.fromPOSIX): "no route".
+pub fn local_network() -> std::io::Result<()> {
+    let socket = UdpSocket::bind(0)?;
+    let mut query = vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    query.extend(name("_remotepairing._tcp.local"));
+    query.extend_from_slice(&PTR.to_be_bytes());
+    query.extend_from_slice(&1u16.to_be_bytes());
+    socket.send_to(&query, GROUP, PORT)
+}
+
+/// A refusal of `local_network`'s kind.
+pub fn refused(e: &std::io::Error) -> bool {
+    matches!(e.kind(), std::io::ErrorKind::NetworkUnreachable | std::io::ErrorKind::PermissionDenied)
+}
+
 /// `ifconfig`'s lines as they were meant: rootshell's leaves out the line
 /// break after each `hwassist=…<…>` line, so an interface's `inet` or the
 /// next interface's header follows on the same line (atelier-install saw
@@ -191,14 +211,13 @@ pub fn wifi_joined(text: &str) -> bool {
     ifconfig_inets(text).iter().any(|(i, _)| i == "en0")
 }
 
-/// This device's own addresses for the A record, and where they came from.
+/// This device's own addresses for the A record, and where they came from:
+/// ifconfig.txt while it shows Wi-Fi (Wi-Fi joined after the start has an
+/// address it does not name).
 pub fn own_addresses() -> (Vec<[u8; 4]>, &'static str) {
     let path = state::path("ifconfig.txt");
-    if let Ok(text) = std::fs::read_to_string(&path) {
-        let found = ifconfig_addresses(&text);
-        if !found.is_empty() {
-            return (found, "ifconfig.txt");
-        }
+    if let Some(text) = std::fs::read_to_string(&path).ok().filter(|t| wifi_joined(t)) {
+        return (ifconfig_addresses(&text), "ifconfig.txt");
     }
     if let Some(ip) = echoed_address() {
         return (vec![ip], "its own announcement");
