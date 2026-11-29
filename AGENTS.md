@@ -100,6 +100,8 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   serves `install.sh` at https://fortmea.github.io/Selo/; releases carry
   `selo-install.wasm` and the unsigned `Selo.ipa`.
 - Device tests come in batches the owner runs; keep their effort low.
+- Spec Kit for every feature (owner, 2026-11-29): principles in
+  `.specify/memory/constitution.md`, features under `specs/`.
 
 ## Unknowns to check on a device first (prototype)
 
