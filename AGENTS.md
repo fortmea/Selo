@@ -157,6 +157,21 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   LiveContainer instead (alpha.12, to confirm): the user starts the app in
   LiveContainer, then taps Enable JIT in Selo while it waits.
 
+- 2026-11-29 (read, not device-proven): JIT for LiveContainer on iOS 26+.
+  LiveContainer's docs: only StikDebug (or StikDebug inside another
+  LiveContainer) works on iOS 26+; SideStore's JIT URL scheme is not
+  implemented (enable by hand) and built-in SideStore is not supported. On
+  A15+/M2+ (TXM) each app needs a JIT script; LiveContainer opens
+  `stikdebug://enable-jit?bundle-id=…&pid=…` plus `script-name=universal.js`
+  /`legacy.js` or `script-data=<base64>` (StikJIT INTEGRATION.md); the app
+  waits for CS_DEBUGGED, then asks for RX regions with `brk #0xf00d`
+  (x16 = 1 prepare, 0 detach). "Use LiveContainer's Bundle ID" is
+  recommended on iOS 26 (else a black screen). Nothing found confirmed for
+  iOS 27. Selo serves universal.js's protocol natively; custom scripts
+  (`script-data`) would need a JavaScript engine (StikDebug: AGPL, read for
+  behaviour only). Sources: livecontainer.github.io/docs/guides/jit-support,
+  github.com/StikDebug/StikJIT/blob/main/INTEGRATION.md.
+
 ## Facts carried over from BariStore (device-proven unless marked)
 
 Read BariStore's AGENTS.md for the full record; these are the ones Selo

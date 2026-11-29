@@ -42,6 +42,7 @@ host tests pass · `device` confirmed on a device by the owner
 | 022 | Export the pairing file (share sheet) | Other tools, another device |
 | 023 | Catalog: screenshots, categories, release notes | The data is there already |
 | 024 | Install queue (several IPAs at once) | Convenience |
+| 026 | JIT scripts: run LiveContainer's per-app `script-data` (custom JIT scripts) in JavaScriptCore, and answer `stikdebug://enable-jit` style requests automatically (needs a URL scheme decision: Selo's own) | Apps whose script is not universal.js |
 | 025 | Standalone pairing through the system's Bonjour (AGENTS unknown 4) | A lost pairing without rootshell |
 
 ## Order and rules
@@ -74,3 +75,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: LiveContainer JIT (owner: its apps still asked for JIT): served while it runs, Selo kept alive by silent audio (alpha.11).
 - 2026-11-29: review (alpha.10): icon added; fixed dialogs bound to constants, a TLS handler retain cycle, IPAs of failed installs left behind, exported/imported .p12 left in tmp, a shared IPA deleted with one app, Selo's record not following a reinstall, tasks dying with the screen locked. Proposed 013–025 above.
 - 2026-11-29: LiveContainer JIT, second try (alpha.12): LiveContainer restarts itself to run one of its apps, so the process Selo launched and attached to ends; Selo now attaches to the LiveContainer already running and waiting (CoreDevice listprocesses, matched by bundle path).
+- 2026-11-29: LiveContainer JIT, third try (alpha.13): read how it works on iOS 26+ (StikDebug only; SideStore does not; per-app scripts on A15+/M2+; universal.js protocol); Selo now attaches to every running LiveContainer process and logs them. Proposed 026 (custom JIT scripts).

@@ -330,27 +330,28 @@ async fn launch(session: &Session, bundle_id: &str, stopped: bool) -> Result<u64
         .and_then(Value::as_unsigned_integer).ok_or_else(|| "the launch answer has no process id".into())
 }
 
-/// The pid of the app at `app_path` (its bundle, as installation_proxy
-/// gives it) when it is running: the newest of its processes.
-async fn running_pid(session: &Session, app_path: &str) -> Result<Option<u64>, String> {
+/// The processes of the app at `app_path` (its bundle, as installation_proxy
+/// gives it, extensions included) that are running: pid and executable.
+async fn running_pids(session: &Session, app_path: &str) -> Result<Vec<(u64, String)>, String> {
     let output = core_device(session, "com.apple.coredevice.feature.listprocesses", d(vec![])).await?;
     let tokens = output.get("processTokens").and_then(Value::as_array).cloned().unwrap_or_default();
-    let pid = pid_at(&tokens, app_path);
-    if pid.is_none() {
-        logf!("jit: {app_path} not among {} processes (answer keys {:?})", tokens.len(), output.keys().collect::<Vec<_>>());
+    let found = pids_at(&tokens, app_path);
+    logf!("jit: {} of {} processes are {app_path}: {found:?}", found.len(), tokens.len());
+    if tokens.is_empty() {
+        logf!("jit: the process list's keys: {:?}", output.keys().collect::<Vec<_>>());
     }
-    Ok(pid)
+    Ok(found)
 }
 
-fn pid_at(tokens: &[Value], app_path: &str) -> Option<u64> {
+fn pids_at(tokens: &[Value], app_path: &str) -> Vec<(u64, String)> {
     let bundle = format!("{}/", app_path.trim_end_matches('/').trim_start_matches("/private"));
-    tokens.iter().filter_map(Value::as_dictionary).filter(|t| {
-        t.get("executableURL").and_then(Value::as_dictionary).and_then(|u| u.get("relative"))
-            .and_then(Value::as_string).is_some_and(|url| url.contains(&bundle))
-    }).filter_map(|t| t.get("processIdentifier").and_then(Value::as_unsigned_integer)).max()
+    tokens.iter().filter_map(Value::as_dictionary).filter_map(|t| {
+        let url = t.get("executableURL").and_then(Value::as_dictionary).and_then(|u| u.get("relative"))
+            .and_then(Value::as_string)?;
+        let pid = t.get("processIdentifier").and_then(Value::as_unsigned_integer)?;
+        url.contains(&bundle).then(|| (pid, url.to_string()))
+    }).collect()
 }
-
-// ------------------------------------------------------------- debugserver
 
 /// GDB remote serial protocol to debugserver, acknowledgements off.
 struct Gdb {
@@ -524,47 +525,27 @@ async fn serve(gdb: &mut Gdb, script: Script) -> Result<(), String> {
     }
 }
 
-/// Enables JIT for `bundle_id` (`name` is its display name) and starts it.
-/// `stay`: keep the debugger attached and serve requests whatever the app's
-/// name, attached to the app already running (LiveContainer: it restarts
-/// itself to run one of its apps, and waits for a debugger in the new
-/// process: the user starts the app there first). `app_path`: its bundle.
-/// `serving` is told when serving starts and ends (the app keeps itself
-/// running meanwhile).
+/// JIT for the app. `stay`: attach to the app's processes already running
+/// and serve them whatever its name (LiveContainer: it restarts itself to
+/// run one of its apps and waits for a debugger in the new process, so the
+/// user starts the app there first). `app_path`: its bundle. `serving` is
+/// told when serving starts and ends (Selo keeps itself running meanwhile).
 pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &str, stay: bool,
                     progress: &dyn Fn(String), serving: &dyn Fn(bool)) -> Result<String, String>
 {
-    let script = if stay { Script::Universal } else { script_for(name) };
-    let pid = if stay {
-        progress(format!("Looking for {name} running"));
-        let pid = running_pid(session, app_path).await?.ok_or_else(|| format!(
-            "{name} is not running. Open it, start the app that needs JIT, and when {name} asks to enable JIT, \
-             come back to Selo and tap Enable JIT."))?;
-        logf!("jit: {bundle_id} is running as pid {pid}");
-        pid
-    } else {
-        progress(format!("Starting {name}"));
-        // An app that is only attached and detached starts running: one
-        // started stopped stayed frozen after the detach (JITProbe hung).
-        let pid = launch(session, bundle_id, script != Script::Detach).await?;
-        logf!("jit: {bundle_id} launched as pid {pid}");
-        pid
-    };
-    progress("Attaching the debugger".into());
-    let mut gdb = Gdb { conn: session.connect(&[DEBUG_PROXY]).await?, ack: true };
-    let step = Duration::from_secs(20);
-    let attach = crate::rt::time::timeout(step, async {
-        gdb.send_raw(b"++").await?;
-        if gdb.command("QStartNoAckMode").await? == "OK" {
-            gdb.ack = false;
-        }
-        gdb.command(&format!("vAttach;{pid:x}")).await
-    }).await.map_err(|_| "debugserver did not answer".to_string())??;
-    if attach.starts_with('E') {
-        return Err(format!("debugserver could not attach ({attach})."));
+    if stay {
+        return serve_running(session, app_path, name, progress, serving).await;
     }
+    let script = script_for(name);
+    progress(format!("Starting {name}"));
+    // An app that is only attached and detached starts running: one started
+    // stopped stayed frozen after the detach (JITProbe hung).
+    let pid = launch(session, bundle_id, script != Script::Detach).await?;
+    logf!("jit: {bundle_id} launched as pid {pid}");
+    progress("Attaching the debugger".into());
+    let mut gdb = attach(session, pid).await?;
     if script != Script::Detach {
-        progress(format!("JIT is on for {name}. Switch back to it; leave Selo in the background (do not close it) until you are done."));
+        progress(format!("JIT is on for {name}. Leave Selo in the background (do not close it) until you are done."));
         serving(true);
         let served = serve(&mut gdb, script).await;
         serving(false);
@@ -573,7 +554,7 @@ pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &s
             other => other?,
         }
     }
-    let _ = crate::rt::time::timeout(step, gdb.command("D")).await;
+    let _ = crate::rt::time::timeout(STEP, gdb.command("D")).await;
     if script == Script::Detach {
         // Attach and detach is all JIT took before iOS 26. On iPhones with
         // TXM it only marks the app as debugged: memory becomes executable
@@ -581,6 +562,68 @@ pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &s
         return Ok(format!("{name} started with JIT."));
     }
     Ok(format!("JIT is on for {name}."))
+}
+
+const STEP: Duration = Duration::from_secs(20);
+
+/// debugserver attached to `pid` (stopped until continued).
+async fn attach(session: &Session, pid: u64) -> Result<Gdb, String> {
+    let mut gdb = Gdb { conn: session.connect(&[DEBUG_PROXY]).await?, ack: true };
+    let attached = crate::rt::time::timeout(STEP, async {
+        gdb.send_raw(b"++").await?;
+        if gdb.command("QStartNoAckMode").await? == "OK" {
+            gdb.ack = false;
+        }
+        gdb.command(&format!("vAttach;{pid:x}")).await
+    }).await.map_err(|_| "debugserver did not answer".to_string())??;
+    if attached.starts_with('E') {
+        return Err(format!("debugserver could not attach to {pid} ({attached})."));
+    }
+    Ok(gdb)
+}
+
+/// The app's processes already running (LiveContainer: its own, and the one
+/// an app runs in when it does not use LiveContainer's bundle ID), each
+/// attached and served (universal.js's protocol, as StikDebug serves the pid
+/// LiveContainer hands it) until it quits or detaches.
+async fn serve_running(session: &Session, app_path: &str, name: &str, progress: &dyn Fn(String),
+                       serving: &dyn Fn(bool)) -> Result<String, String> {
+    progress(format!("Looking for {name} running"));
+    let pids = running_pids(session, app_path).await?;
+    if pids.is_empty() {
+        return Err(format!("{name} is not running. Open it, start the app that needs JIT, and when {name} asks \
+                            to enable JIT, come back to Selo and tap Enable JIT."));
+    }
+    progress("Attaching the debugger".into());
+    let mut attached = Vec::new();
+    for (pid, path) in &pids {
+        match attach(session, *pid).await {
+            Ok(gdb) => {
+                logf!("jit: attached to {pid} ({path})");
+                attached.push((*pid, gdb));
+            }
+            Err(e) => logf!("jit: {e}"),
+        }
+    }
+    if attached.is_empty() {
+        return Err(format!("Selo could not attach to {name}: close it, start the app again, and try again."));
+    }
+    progress(format!("JIT is on for {name}. Switch back to it; leave Selo in the background (do not close it) \
+                      until you are done."));
+    serving(true);
+    let ends = futures_util::future::join_all(attached.iter_mut().map(|(pid, gdb)| async move {
+        let end = serve(gdb, Script::Universal).await;
+        logf!("jit: {pid}: {}", end.as_ref().err().map_or("detached", String::as_str));
+        if end.is_ok() {
+            let _ = crate::rt::time::timeout(STEP, gdb.command("D")).await;
+        }
+        end
+    })).await;
+    serving(false);
+    match ends.into_iter().find_map(|e| e.err().filter(|e| e != APP_QUIT)) {
+        Some(e) => Err(e),
+        None => Ok(format!("{name} closed or finished; its JIT session ended.")),
+    }
 }
 
 #[cfg(test)]
@@ -616,11 +659,12 @@ mod tests {
             Value::Dictionary(t)
         };
         let tokens = [token(10, "file:///private/var/containers/Bundle/Application/A/LiveContainer.app/LiveContainer"),
-                      token(12, "file:///private/var/containers/Bundle/Application/A/LiveContainer.app/LiveContainer"),
+                      token(12, "file:///private/var/containers/Bundle/Application/A/LiveContainer.app/PlugIns/LiveProcess.appex/LiveProcess"),
                       token(11, "file:///private/var/containers/Bundle/Application/B/Other.app/Other")];
-        assert_eq!(pid_at(&tokens, "/private/var/containers/Bundle/Application/A/LiveContainer.app"), Some(12));
-        assert_eq!(pid_at(&tokens, "/var/containers/Bundle/Application/A/LiveContainer.app/"), Some(12));
-        assert_eq!(pid_at(&tokens, "/private/var/containers/Bundle/Application/C/X.app"), None);
+        let pids = |path: &str| pids_at(&tokens, path).into_iter().map(|(pid, _)| pid).collect::<Vec<_>>();
+        assert_eq!(pids("/private/var/containers/Bundle/Application/A/LiveContainer.app"), [10, 12]);
+        assert_eq!(pids("/var/containers/Bundle/Application/A/LiveContainer.app/"), [10, 12]);
+        assert!(pids("/private/var/containers/Bundle/Application/C/X.app").is_empty());
     }
 
     #[test]

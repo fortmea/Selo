@@ -18,6 +18,8 @@ description: "Tasks for jit"
 
 - [X] T005 [US1] LiveContainer: attach to the process already running (CoreDevice `listprocesses`, matched by installation_proxy's Path; test `running_app_is_found_by_its_bundle`), never relaunch it
 
+- [X] T006 [US1] Attach to and serve every running process of LiveContainer's bundle (its own and LiveProcess, when the app does not use LiveContainer's bundle ID); log the processes found
+
 ## Polish
 
 - [X] T003 `cargo test`, wasm and iOS builds and the app's tests with zero warnings; roadmap, AGENTS.md, README; device batch 2 steps in specs/004-apple-account/quickstart.md
