@@ -1,0 +1,200 @@
+# AGENTS.md: Selo
+
+## Goal
+
+An app store and sideloading tool for iPhone and iPad that is **itself a
+normal app**, installed from an IPA, not a program running inside another
+app. On the device, with no computer, it:
+
+- installs apps from IPAs (Files, share sheet, a link) and from AltSources,
+  signing them with the user's Apple ID (free or paid);
+- refreshes them before the 7 days of a free account run out, and refreshes
+  itself;
+- turns on JIT for apps that need it (built in, no separate JIT app);
+- installs apps into LiveContainer and gives LiveContainer, SideStore,
+  AltStore and StikDebug their pairing file or certificate;
+- manages App IDs, certificates and the free account's limits.
+
+Selo is a separate project from **BariStore** (`~/dev/BariStore`,
+barismd/BariStore, MIT), which does all of this as a WebAssembly program
+inside rootshell (an App Store terminal). Selo exists because running there
+proved painful: every socket and file call is a round trip through a web
+view, 32 KB at a time, on one thread; the page lives in Safari; uploads, long
+computations and installs held the page up ("BariStore is not running")
+while the program still ran. A native app has threads, real sockets, the
+CPU's AES/SHA instructions, direct file access and its own UI.
+
+Status (2026-11-29): nothing built yet. This file records the plan, what
+carries over from BariStore, and what must be checked on a device first.
+
+## What a native app loses, and how Selo keeps it
+
+Measured against BariStore on rootshell:
+
+1. **First install without a computer.** Something must install Selo
+   itself. Decision (owner, 2026-11-29): BariStore is used for nothing;
+   Selo has its **own installer**, `selo-install.wasm`, a terminal-only
+   WebAssembly program for rootshell (App Store, never expires), started
+   with one line, `sh -c "$(curl -fsSL https://fortmea.github.io/Selo/install.sh)"`, as BariStore's.
+   It pairs (rootshell's multicast entitlement, raw mDNS as BariStore's
+   `mdns.rs`), signs in with the user's Apple ID (asked in the terminal),
+   gets the certificate, App ID and profile, downloads the unsigned
+   Selo.ipa from Selo's releases, signs it with the user's certificate,
+   installs it, and writes into Selo's Documents (house_arrest) the pairing
+   file and the signing key and certificate (.p12), so Selo signs with the
+   same certificate and never asks for a new one. Run again, the same line
+   is the rescue tool. After that the user only uses Selo. No page, no
+   Safari, no store: one run, one sequence of steps.
+2. **Never expiring.** With a free account Selo expires after 7 days like
+   any sideloaded app; a revoked certificate (e.g. another device asking for
+   a new one) or a failed self-update leaves it unable to open. Selo
+   refreshes itself ahead of time; the installer line reinstalls it when
+   that failed.
+3. **One of the 3 app slots.** Selo takes one of the free account's 3
+   active apps and one of its 10 App IDs a week. Selo has **no app
+   extensions** (each would take another App ID). Recommending LiveContainer
+   for the user's other apps works around the limit.
+4. **Pairing on the device.** Pairing works in rootshell because it has
+   Apple's multicast entitlement and the program sends the pairable host's
+   mDNS announcement itself. A free-signed app cannot get that entitlement.
+   The installer pairs and hands Selo the pairing file, so Selo does not
+   need to pair. Pairing inside Selo (to stand alone) would need the system's
+   Bonjour (`NWListener` service, `NSBonjourServices`, no entitlement):
+   **unverified**, see Unknowns.
+
+What does not change: JIT (StikDebug does it as a sideloaded app over
+LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
+
+## Proposed decisions (to confirm with the owner)
+
+- **Core in Rust, reused from BariStore.** BariStore's protocol code is MIT
+  and already builds natively (Open Minis 1.1.x was a native aarch64 build):
+  `src/pairing` (pair-setup, SRP, TLV8, OPACK), `src/device` (RPPairing,
+  TLS-PSK tunnel, userspace TCP, RemoteXPC, AFC, installation_proxy,
+  misagent, house_arrest, JIT), `src/apple` (anisette, GrandSlam, developer
+  services), `src/sign` (code signing, IPA, .p12), `src/srp.rs`, `der.rs`,
+  `store.rs` (AltSources). Dropped: `src/rootshell`, `src/rt` (BariStore's
+  one-thread runtime: use tokio with threads), `mdns.rs`, `web.rs`'s knocking,
+  `install.rs`'s rootshell setup, `update.rs`. Built for
+  `aarch64-apple-ios` as a static library, credited in
+  THIRD_PARTY_NOTICES.md ("derived from BariStore, MIT"). The installer
+  builds the same core for `wasm32-wasip1` and keeps what rootshell needs
+  (`src/rootshell`, `src/rt`, `mdns.rs`) behind its own target only.
+- **UI in SwiftUI**, the core called through a thin FFI (uniffi or a small
+  C ABI; pick one when the prototype shows what is needed). The alternative,
+  BariStore's page (`ui/index.html`) in a WKWebView over a local server, is
+  less work but keeps the web page's limits; decide after the prototype.
+- **TLS through the system** (Network.framework / URLSession) for Apple's
+  servers, anisette servers and sources; the device tunnel's TLS-PSK stays
+  the core's own (as in BariStore).
+- **Minimum iOS/iPadOS**: 27, as BariStore, unless the owner wants older.
+- **Licences**: our own code. MIT/BSD/Apache projects may be read as code
+  (and BariStore's reused); AGPL/GPL/non-commercial projects only for
+  behaviour and docs, never copied. Record every source in
+  THIRD_PARTY_NOTICES.md. The list is in docs/sources.md.
+- Everything in English (owner, 2026-11-29): code, comments, commits,
+  docs, the app's UI and the installer's lines; the owner writes Portuguese.
+- Repository `fortmea/Selo` (public), the `fortmea` account in `gh` (not
+  the active one: `GH_TOKEN=$(gh auth token --user fortmea)`); commits as
+  `fortmea <33238565+fortmea@users.noreply.github.com>`. GitHub Pages
+  serves `install.sh` at https://fortmea.github.io/Selo/; releases carry
+  `selo-install.wasm` and the unsigned `Selo.ipa`.
+- Device tests come in batches the owner runs; keep their effort low.
+
+## Unknowns to check on a device first (prototype)
+
+1. **Bootstrap**: `selo-install.wasm` in rootshell pairs, signs in from
+   the terminal (stdin read_line works there: BariStore's `main.rs`; the
+   password's echo is to be checked), installs a Selo IPA and writes Selo's
+   Documents (house_arrest needs the app's identifier as installed:
+   identifier.TEAM).
+2. **Background**: how long an install or refresh may run with Selo in the
+   background under free signing, and which `UIBackgroundModes` work there.
+   Until known, installs ask to stay in the foreground.
+3. **Self-update and self-refresh**: installing over the running app ends
+   it; refreshing its own profile through misagent does not reinstall.
+4. **Standalone pairing** (optional): advertising the pairable host through
+   the system's Bonjour without the multicast entitlement, with Developer
+   Mode's "Pair with …" entry appearing.
+5. **LocalDevVPN + Selo**: the VPN check (a datagram to 10.7.0.1 at the
+   socket's own port comes back) and the tunnel from a native app.
+
+## Facts carried over from BariStore (device-proven unless marked)
+
+Read BariStore's AGENTS.md for the full record; these are the ones Selo
+needs from day one.
+
+- **Free accounts**: 10 App IDs at a time (each lasts 7 days after it was
+  made), 3 active apps, one development certificate per team (error 7460
+  when it exists). A paid team is told apart by listTeams' memberships and
+  gets none of these limits.
+- **App IDs** (as AltStore/SideStore): the app's own identifier + "." +
+  team, extensions under it (iOS requires an extension's identifier to
+  start with its app's); register one only when missing; refresh renews
+  profiles, never App IDs; forget apps deleted on the device.
+- **Refresh**: an app signed with the certificate still in use gets fresh
+  profiles through misagent (`com.apple.misagent.shim.remote`) and is
+  neither re-signed nor uploaded.
+- **Certificates**: never revoke without asking; a certificate another
+  device made cannot be shared (the key never leaves that device): import
+  its .p12 instead.
+- **Increased Memory Limit** comes from the app's code signature, never its
+  profile: turning it on means signing again.
+- **Apple sign-in (GrandSlam)**, checked live 2026-11-27: advertise a
+  current Mac spelt `<MacBookPro18,3> <Mac OS X;26.6;25F84>` (spelt
+  `<macOS;…>` Apple answers HTTP 503), the old
+  `<MacBookPro13,3> <Mac OS X;10.12.6;16G29>` as fallback; a fresh HTTP/1.1
+  connection per GSA request; one anisette identity per (server, client
+  info); email lowercased; -20101/-20970/-22406 stop sign-in.
+- **SRP**: M1 hashes H(N) xor H(PAD(g)); unpadded g gives -22406 for a right
+  password. Pair-setup keeps unpadded g.
+- **Second factor**: offer every way Apple offers (devices, each trusted
+  number by text or call, again); a refused text message (403, -28248) means
+  try the other client info; an account with nowhere to send a code is told
+  to add a number at account.apple.com or sign in once on an Apple device.
+- **Developer Mode must be on**; offering a pairing makes it appear in
+  Settings when it is not listed.
+- **iOS 27.2+**: every RemoteXPC handshake on a tunnel presents the same
+  host UUID (keep one per install).
+- **Pairing service port**: usually 49152, can be another dynamic port.
+- **LocalDevVPN** swaps source and destination of every IPv4 packet for
+  10.7.0.1, ports unchanged. On mobile data the device's services refuse
+  it: Wi-Fi first.
+- **Tunnel TCP**: MSS = min(MTU, 8192) - 60, window scale honoured, at most
+  1 MiB in flight; AFC writes of 1 MiB, filled completely before each write.
+- **Pairing files**: SideStore nightlies read
+  `Documents/PairingFile_RemoteRP.plist` (prefs `isPairingReset=false`,
+  `activePairingProtocol=rppairing`); LiveContainer+SideStore
+  `SideStore/Documents/ALTPairingFile.mobiledevicepairing`; AltStore 2.3.1+
+  `Documents/ALTPairingFile.plist`; StikDebug `Documents/pairingFile.plist`.
+- **SideStore/AltStore** refresh with `ALTCertificate.p12` (password = the
+  portal's machineId) and `ALTCertificateID` (serial) in their bundle.
+- **LiveContainer**: `livecontainer://install?url=`,
+  `livecontainer://source?url=`,
+  `livecontainer://certificate?cert=<base64 p12>&password=`; plain
+  LiveContainer reads no pairing file. What an app is (SideStore,
+  LiveContainer, …) comes from its IPA, never the identifier it was
+  installed under.
+- **JIT** (as StikDebug): iOS 26.4+ installs the DDI as a cryptex through
+  cryptexd with a TSS ticket (files from doronz88/DeveloperDiskImage); then
+  CoreDevice appservice launches the app, debugserver attaches; apps listed
+  for universal.js / legacy.js get their breakpoint requests served. On TXM
+  devices attach/detach alone only marks the app debugged. Apps only
+  attached and detached are launched running (stopped ones froze).
+- **IPA extensions** can be counted before download from the zip directory
+  with range requests (`bytes=0-0` first: GitHub's storage answers suffix
+  ranges with 501).
+
+## Rules
+
+- No dead code, no unused options, no extra files; zero warnings.
+- Never commit secrets, pairing records, keys, profiles or IPAs.
+- Never store the Apple ID password; never sign the user out on our own.
+- The UI says "device", never "iPhone".
+- Mark everything "untested on device" until the owner confirms it.
+
+## Layout (planned)
+
+`core/` the Rust crate (from BariStore's modules above) · `app/` the Xcode
+project (SwiftUI) · `docs/` sources and design notes ·
+`THIRD_PARTY_NOTICES.md` once code exists.
