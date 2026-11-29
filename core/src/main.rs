@@ -178,9 +178,10 @@ async fn pair() -> Result<PairingRecord, String> {
                     ui::text("1. Open Settings › Privacy & Security › Developer Mode.");
                     ui::text(&format!("2. At the bottom, tap Pair with {} and enter your passcode.", flow::DISPLAY_NAME));
                     ui::text("3. Type the code shown here (it comes as a notification too).");
-                    ui::hint("No Developer Mode in Privacy & Security? It appears now that Selo offers a pairing \
-                              (scroll to the bottom). Turn it on: the device restarts. Then turn it on again when \
-                              asked, and paste the install line again.");
+                    ui::hint("No Developer Mode in Privacy & Security? It appears now that Selo offers a pairing: \
+                              close Settings (swipe it away) and open it again, then scroll to the bottom. Turn it \
+                              on: the device restarts. Turn it on again when asked, and paste the install line \
+                              again.");
                 }
                 flow::Event::Code { code } => {
                     say("");

@@ -263,6 +263,9 @@ needs from day one.
 
 - No dead code, no unused options, no extra files; zero warnings.
 - Never commit secrets, pairing records, keys, profiles or IPAs.
+- `docs/install.sh` runs in rootshell's sh: no pipelines of external
+  commands (owner, 2026-11-29: "not supported: pipelines with external
+  commands"); write to a file, then grep the file.
 - Selo answers `stikdebug://` and `stikjit://` (LiveContainer's JIT enabler
   link): with StikDebug installed too, iOS gives the link to one of them.
 - Never store the Apple ID password; never sign the user out on our own.
