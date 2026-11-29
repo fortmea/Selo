@@ -63,6 +63,12 @@ pub fn progress(text: impl Into<String>, percent: u32) {
     emit(json!({"kind": "progress", "text": text.into(), "percent": percent.min(100)}));
 }
 
+/// Asks the app to keep running in the background (`on`) or not: while
+/// Selo serves an app's JIT requests from behind it.
+pub fn keep_alive(on: bool) {
+    emit(json!({"kind": "keepAlive", "on": on}));
+}
+
 fn answers() -> std::sync::MutexGuard<'static, HashMap<u64, Option<String>>> {
     static ANSWERS: OnceLock<Mutex<HashMap<u64, Option<String>>>> = OnceLock::new();
     ANSWERS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())

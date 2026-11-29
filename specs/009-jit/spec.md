@@ -23,6 +23,7 @@ For an app Selo installed, Enable JIT mounts Apple's developer disk image the fi
 
 ### Edge Cases
 
+- LiveContainer: the debugger stays attached while it runs, so the apps it starts get JIT; Selo keeps running in the background meanwhile (silent audio).
 - A disk image already mounted by another tool (StikDebug, Xcode): used as it is, nothing downloaded.
 - Developer Mode off: one sentence.
 - The user declines the download: nothing is downloaded.

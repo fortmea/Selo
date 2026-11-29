@@ -148,6 +148,11 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   the debugger service (`com.apple.internal.dt.remote.debugproxy`) is
   listed (alpha.9).
 
+- 2026-11-29: LiveContainer with JIT: attach and detach is not enough; its
+  apps showed "use your favorite way to enable JIT for the current
+  container". Selo now stays attached and serves until LiveContainer
+  closes, kept running behind it by silent audio (alpha.11, to confirm).
+
 ## Facts carried over from BariStore (device-proven unless marked)
 
 Read BariStore's AGENTS.md for the full record; these are the ones Selo

@@ -144,7 +144,12 @@ final class Core {
     }
 
     fileprivate func handle(_ text: String) {
-        guard task != nil, let event = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return }
+        guard let event = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return }
+        if event["kind"] as? String == "keepAlive" {
+            KeepAlive.set(event["on"] as? Bool == true)
+            return
+        }
+        guard task != nil else { return }
         let id = (event["id"] as? NSNumber)?.uint64Value ?? 0
         switch event["kind"] as? String {
         case "step":

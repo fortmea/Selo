@@ -1029,7 +1029,7 @@ pub async fn delete(bundle_id: &str) -> Result<Json, String> {
 /// JIT for an app Selo installed: the developer disk image (once), then the
 /// app started under the debugger.
 pub async fn jit(bundle_id: &str) -> Result<Json, String> {
-    let name = installed().into_iter().find(|i| i.bundle_id == bundle_id).map(|i| i.name)
+    let (name, kind) = installed().into_iter().find(|i| i.bundle_id == bundle_id).map(|i| (i.name, i.kind))
         .ok_or("Selo did not install this app.")?;
     let (session, record) = super::device_session().await?;
     step("Checking the developer disk image");
@@ -1051,7 +1051,9 @@ pub async fn jit(bundle_id: &str) -> Result<Json, String> {
     } else {
         session
     };
-    crate::device::jit::enable(&session, bundle_id, &name, &status).await.map(Json::String)
+    let serving = |on: bool| super::keep_alive(on);
+    crate::device::jit::enable(&session, bundle_id, &name, takes_certificate(&kind), &status, &serving).await
+        .map(Json::String)
 }
 
 #[cfg(test)]

@@ -439,13 +439,15 @@ fn script_for(name: &str) -> Script {
 }
 
 /// Serves the app's JIT requests until it detaches (or for the one legacy one).
+const APP_QUIT: &str = "the app quit";
+
 async fn serve(gdb: &mut Gdb, script: Script) -> Result<(), String> {
     let mut served = 0;
     loop {
         let stop = gdb.command("c").await?;
         let (Some(tid), Some(pc)) = (thread_of(&stop).map(str::to_string), register(&stop, "20")) else {
             if stop.starts_with('W') || stop.starts_with('X') {
-                return Err("the app quit".into());
+                return Err(APP_QUIT.into());
             }
             continue;
         };
@@ -498,10 +500,14 @@ async fn serve(gdb: &mut Gdb, script: Script) -> Result<(), String> {
 }
 
 /// Enables JIT for `bundle_id` (`name` is its display name) and starts it.
-pub async fn enable(session: &Session, bundle_id: &str, name: &str, progress: &dyn Fn(String))
-    -> Result<String, String>
+/// `stay`: keep the debugger attached and serve requests whatever the app's
+/// name (LiveContainer: the apps it runs ask for JIT while it runs).
+/// `serving` is told when serving starts and ends (the app keeps itself
+/// running meanwhile).
+pub async fn enable(session: &Session, bundle_id: &str, name: &str, stay: bool, progress: &dyn Fn(String),
+                    serving: &dyn Fn(bool)) -> Result<String, String>
 {
-    let script = script_for(name);
+    let script = if stay { Script::Universal } else { script_for(name) };
     progress(format!("Starting {name}"));
     // An app that is only attached and detached starts running: one started
     // stopped stayed frozen after the detach (owner: JITProbe hung).
@@ -521,8 +527,14 @@ pub async fn enable(session: &Session, bundle_id: &str, name: &str, progress: &d
         return Err(format!("debugserver could not attach ({attach})."));
     }
     if script != Script::Detach {
-        progress(format!("{name} is running; serving its JIT requests"));
-        serve(&mut gdb, script).await?;
+        progress(format!("{name} is running with JIT. Keep Selo open in the background until you close {name}."));
+        serving(true);
+        let served = serve(&mut gdb, script).await;
+        serving(false);
+        match served {
+            Err(e) if e == APP_QUIT => return Ok(format!("{name} closed; its JIT session ended.")),
+            other => other?,
+        }
     }
     let _ = crate::rt::time::timeout(step, gdb.command("D")).await;
     if script == Script::Detach {
