@@ -121,8 +121,11 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
 2. **Background**: how long an install or refresh may run with Selo in the
    background under free signing, and which `UIBackgroundModes` work there.
    Until known, installs ask to stay in the foreground.
-3. **Self-update and self-refresh**: installing over the running app ends
-   it; refreshing its own profile through misagent does not reinstall.
+3. **Self-update and self-refresh** (built, 012): Selo signs its newer
+   release and installs it over itself; installing over the running app
+   ends it, so its record is saved first. To confirm: installd finishes
+   the install after Selo is ended. Refreshing its own profile through
+   misagent does not reinstall.
 4. **Standalone pairing** (optional): advertising the pairable host through
    the system's Bonjour without the multicast entitlement, with Developer
    Mode's "Pair with …" entry appearing.
@@ -220,9 +223,10 @@ JIT/companions, `store.rs` catalog), see specs/004-apple-account/contracts/
 ffi.md; on iOS it runs on the native socket layer `rootshell/native.rs`, whose
 TLS sockets are the app's Network.framework connections (`app/Selo/TLS.swift`),
 and the one-thread `rt`, tokio not used)
+`release.rs` Selo's own releases (installer and self-update)
 and the installer binary `selo-install.wasm` (wasm32-wasip1; `main.rs` the terminal run,
 `install.rs` Selo's sign/install/delivery, `ui.rs` 34-column lines) ·
-`docs/install.sh` the install line's script (GitHub Pages) ·
+`docs/install.sh` the install line's script and `docs/index.html` the site (GitHub Pages) ·
 `app/` the SwiftUI app: `project.yml` (XcodeGen; run `xcodegen` in `app/`,
 the generated `Selo.xcodeproj` is not committed), `Selo/`, `SeloTests/`
 (Swift Testing, self-signed `test-*` fixtures) · `.github/workflows/

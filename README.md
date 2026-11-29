@@ -8,6 +8,8 @@ Selo is installed once by its own installer, one line pasted into
 rootshell (an App Store terminal); the same line reinstalls Selo if it
 ever expires.
 
+Site: https://fortmea.github.io/Selo/
+
 Status: early development. The installer works on a device; the app's
 features (Apple ID, installing IPAs and AltSource apps, refresh, App IDs and
 certificates, JIT, companion apps) are built but untested on a device. Progress:
@@ -35,7 +37,9 @@ installs it. The same line reinstalls Selo if it ever expires.
 Then, in Selo: Settings › Sign In once; install apps from the Sources tab or
 with + (Files, a link, or Share › Selo from another app); Refresh All before
 the 7 days of a free Apple ID end (Selo reminds you two days before).
-LocalDevVPN has to be connected whenever Selo installs or refreshes.
+LocalDevVPN has to be connected whenever Selo installs or refreshes. New
+versions of Selo install from inside Selo (Apps › Update Selo); rootshell
+is only needed again to rescue a Selo that cannot open.
 
 ## Develop
 

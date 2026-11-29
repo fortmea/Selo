@@ -19,7 +19,7 @@ use crate::device::{services, session::Session};
 use crate::pairing::record::PairingRecord;
 use crate::sign::bundle::{self, Ipa, Kind, Plan, Signing};
 use crate::sign::codesign::Identity;
-use crate::{der, logf, rt, state};
+use crate::{der, logf, release, rt, state};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Installed {
@@ -667,20 +667,30 @@ async fn sign_and_install(job: &mut Job, shared: &mut Shared, mut entry: Install
         entry.version = prepared.version.clone();
     }
     entry.bundle_id = prepared.main_id.clone();
-    entry.kind = prepared.kind.to_string();
+    if entry.kind != SELO {
+        entry.kind = prepared.kind.to_string();
+    }
     entry.cert_serial = prepared.cert_serial.clone();
     entry.ids = prepared.ids.clone();
     entry.team = job.team.id.clone();
     entry.expires = prepared.expires;
+    let remember = |entry: &Installed| {
+        let mut list = installed();
+        list.retain(|i| i.bundle_id != entry.bundle_id);
+        list.push(Installed { installed_at: now(), ..entry.clone() });
+        save_installed(&list);
+    };
+    // Installing Selo over itself ends it before the install answers.
+    if entry.kind == SELO {
+        remember(&entry);
+        step("Selo closes as it updates: open it again in a minute.");
+    }
     let sent = services::install(&job.session, &prepared.ipa, &mut |stage, pct| {
         progress(if stage == "Uploading" { "Uploading" } else { "Installing" }, pct);
     }).await;
     let _ = std::fs::remove_file(&prepared.ipa);
     sent?;
-    let mut list = installed();
-    list.retain(|i| i.bundle_id != entry.bundle_id);
-    list.push(Installed { installed_at: now(), ..entry.clone() });
-    save_installed(&list);
+    remember(&entry);
     if reads_pairing_file(&entry.kind) {
         step("Giving the app the pairing file");
         if let Err(e) = place_pairing_file(&job.session, &entry.bundle_id, &entry.kind, &job.record).await {
@@ -780,7 +790,7 @@ fn forget_missing(on_device: &[String]) -> Vec<Installed> {
 
 /// Refreshes one app, or all: the quick refresh where it works (new
 /// profiles only), else signed and installed again from the kept IPA.
-/// Selo itself is only ever refreshed the quick way.
+/// Selo itself is signed again from its own release.
 pub async fn refresh(bundle_id: Option<&str>) -> Result<Json, String> {
     let mut job = job().await?;
     step("Checking the certificate, App IDs and apps");
@@ -812,20 +822,22 @@ pub async fn refresh(bundle_id: Option<&str>) -> Result<Json, String> {
             }
             Err(why) => {
                 logf!("refresh: {}: quick refresh not possible ({why})", entry.name);
-                slow.push((entry, why));
+                slow.push(entry);
             }
         }
     }
     save_installed(&saved);
     let mut failed = Vec::new();
-    for (entry, why) in slow {
+    for entry in slow {
         let name = entry.name.clone();
-        if entry.kind == SELO {
-            failed.push(format!("Selo: {why}. Run the installer line in rootshell to sign it again."));
-            continue;
-        }
         let id = entry.bundle_id.clone();
-        match resign(&mut job, &mut shared, entry).await {
+        let again = if entry.kind == SELO {
+            let version = entry.version.clone();
+            selo_from_release(&mut job, &mut shared, entry, &version).await
+        } else {
+            resign(&mut job, &mut shared, entry).await
+        };
+        match again {
             Ok(_) => refreshed.push(id),
             Err(e) => failed.push(format!("{name}: {e}")),
         }
@@ -876,6 +888,46 @@ async fn resign(job: &mut Job, shared: &mut Shared, mut entry: Installed) -> Res
         }).await?.to_string_lossy().into();
     }
     let previous = (entry.bundle_id.clone(), entry.ids.clone());
+    sign_and_install(job, shared, entry, Some(previous)).await
+}
+
+/// Whether a newer Selo is published (stable builds follow stable releases,
+/// prereleases follow prereleases too).
+pub async fn check_selo() -> Result<Json, String> {
+    let (_, current, _) = super::selo()?;
+    let releases = release::list().await?;
+    Ok(json!({"current": current, "latest": release::update_for(&releases, &current).map(|(v, _)| v)}))
+}
+
+/// Updates Selo to its newest release, signed like any app it installed:
+/// same App ID, same certificate, its Documents kept. iOS ends Selo as the
+/// install finishes.
+pub async fn update_selo() -> Result<Json, String> {
+    let (_, current, _) = super::selo()?;
+    let releases = release::list().await?;
+    let (version, _) = release::update_for(&releases, &current).ok_or("Selo is up to date.")?;
+    let mut job = job().await?;
+    let mut shared = shared(&job).await?;
+    let selo = with_selo(installed()).into_iter().find(|e| e.kind == SELO).ok_or("Selo's record is missing.")?;
+    selo_from_release(&mut job, &mut shared, selo, &version).await.map(Json::String)
+}
+
+/// Selo's release `version`, downloaded, checked, signed and installed over
+/// Selo under its own identifiers.
+async fn selo_from_release(job: &mut Job, shared: &mut Shared, selo: Installed, version: &str) -> Result<String, String> {
+    let releases = release::list().await?;
+    let url = release::url_for(&releases, version).ok_or_else(|| format!("Selo {version} is no longer published."))?;
+    let dir = state::path("ipas");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("Selo.ipa");
+    release::download(&url, &path, &|done, total| {
+        progress(format!("Downloading Selo {version}"), (done * 100).checked_div(total).unwrap_or(0) as u32);
+    }).await?;
+    if bundle::peek(&path)?.id != selo.original_id {
+        return Err("The download is not Selo.".into());
+    }
+    let previous = (selo.bundle_id.clone(), selo.ids.clone());
+    let entry = Installed { ipa_path: path.to_string_lossy().into(), version: version.into(), ..selo };
     sign_and_install(job, shared, entry, Some(previous)).await
 }
 

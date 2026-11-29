@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var items: [DeliveredItem] = []
     @State private var identity: InstalledIdentity?
     @State private var device: DeviceStatus?
+    @State private var selfUpdate: String?
+    @State private var available: String?
 
     var body: some View {
         NavigationStack {
@@ -56,6 +58,11 @@ struct SettingsView: View {
                 }
                 Section("This app") {
                     if let identity { IdentityRows(identity: identity) }
+                    Button("Check for Updates") { Task { await checkSelo() } }
+                    if let selfUpdate { Text(selfUpdate).font(.footnote).foregroundStyle(.secondary) }
+                    if let available {
+                        Button("Update Selo to \(available)") { Task { await core.run("Updating Selo", ["op": "updateSelo"]) } }
+                    }
                     ShareLink("Share the Log", item: Core.support.appending(path: "selo.log"))
                 }
             }
@@ -82,6 +89,16 @@ struct SettingsView: View {
         items = Delivery.check(in: URL.documentsDirectory)
         identity = InstalledIdentity.current()
         checkDevice()
+    }
+
+    private func checkSelo() async {
+        selfUpdate = "Checking…"
+        switch await core.value(["op": "checkSelo"], as: SeloUpdate.self) {
+        case .success(let update):
+            (selfUpdate, available) = update.latest == nil ? ("Selo \(update.current) is the newest.", nil) : (nil, update.latest)
+        case .failure(let failure):
+            selfUpdate = failure.text
+        }
     }
 
     private func loadAccount() async {

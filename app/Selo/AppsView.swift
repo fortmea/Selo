@@ -15,12 +15,23 @@ struct AppsView: View {
     @State private var link = ""
     @State private var pending: PendingIPA?
     @State private var deleting: AppItem?
+    @State private var seloUpdate: String?
+    @State private var checked = Date.distantPast
 
     var body: some View {
         NavigationStack {
             List {
                 if let failure {
                     Text(failure).foregroundStyle(.secondary)
+                }
+                if let seloUpdate {
+                    Section {
+                        Button("Update Selo to \(seloUpdate)") {
+                            Task { await core.run("Updating Selo", ["op": "updateSelo"]) }
+                        }
+                    } footer: {
+                        Text("Selo signs and installs its new version itself, then closes: open it again. Your apps and sign-in stay.")
+                    }
                 }
                 let soon = apps.filter { ($0.daysLeft(now: Date()) ?? 99) < 2 }
                 if !soon.isEmpty {
@@ -92,7 +103,9 @@ struct AppsView: View {
             }
         }
         .task(id: core.changes) { await load() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await load() } } }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { Task { await load(); await checkSelo() } }
+        }
         .onChange(of: incoming, initial: true) { _, url in
             if let url {
                 incoming = nil
@@ -128,6 +141,15 @@ struct AppsView: View {
         }
         if !app.isSelo {
             Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
+        }
+    }
+
+    /// At most once an hour: GitHub limits unauthenticated requests.
+    private func checkSelo() async {
+        guard Date().timeIntervalSince(checked) > 3600 else { return }
+        checked = Date()
+        if case .success(let update) = await core.value(["op": "checkSelo"], as: SeloUpdate.self) {
+            seloUpdate = update.latest
         }
     }
 

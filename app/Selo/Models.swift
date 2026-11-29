@@ -121,3 +121,9 @@ extension UInt64 {
         self == 0 ? "unknown" : Date(timeIntervalSince1970: TimeInterval(self)).formatted(date: .abbreviated, time: .omitted)
     }
 }
+
+/// Whether a newer Selo is published.
+struct SeloUpdate: Decodable, Equatable {
+    let current: String
+    let latest: String?
+}

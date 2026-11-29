@@ -143,6 +143,8 @@ async fn run(op: &str, r: &Value) -> Result<Value, String> {
         "update" => apps::update(text(r, "bundleId")?).await,
         "delete" => apps::delete(text(r, "bundleId")?).await,
         "jit" => apps::jit(text(r, "bundleId")?).await,
+        "checkSelo" => apps::check_selo().await,
+        "updateSelo" => apps::update_selo().await,
         "givePairing" => apps::give_pairing(text(r, "bundleId")?).await,
         "giveCertificate" => apps::give_certificate().await,
         "catalog" => store::catalog(r["reload"].as_bool() == Some(true)).await,

@@ -15,6 +15,7 @@ pub mod log;
 pub mod mdns;
 pub mod net;
 pub mod pairing;
+pub mod release;
 pub mod rootshell;
 pub mod rt;
 pub mod sign;

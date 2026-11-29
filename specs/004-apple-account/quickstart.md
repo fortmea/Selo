@@ -14,7 +14,9 @@ release over the old one).
    reinstall. Selo itself shows its days left.
 5. Apps › + › From Files: any small IPA; Install.
 6. Settings › App IDs: count left and which are on this device.
-7. Optional: an emulator from Sources, then its menu › Enable JIT (asks before downloading
+7. Self-update (012): when a newer release is out, Apps shows "Update Selo to …": tap it; Selo
+   closes; open it again and check Settings › This app › Version. Nothing asked in rootshell.
+8. Optional: an emulator from Sources, then its menu › Enable JIT (asks before downloading
    the disk image).
 
 Report: how far each step got and the sentence shown when something failed (a screenshot of

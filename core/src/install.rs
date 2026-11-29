@@ -5,7 +5,6 @@
 //! The signing steps follow BariStore's install.rs (MIT).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use plist::Value;
 use rsa::RsaPrivateKey;
@@ -17,12 +16,10 @@ use selo_core::pairing::record::PairingRecord;
 use selo_core::sign::bundle::{self, Ipa, Kind, Plan, Signing};
 use selo_core::sign::codesign::Identity;
 use crate::ui;
-use selo_core::{der, logf, rt, state};
+use selo_core::{der, logf, release, rt, state};
 
 /// Selo's identifier in its package; installed as `<SELO_ID>.<TEAM>`.
 pub const SELO_ID: &str = "io.github.fortmea.Selo";
-const RELEASES: &str = "https://api.github.com/repos/fortmea/Selo/releases?per_page=30";
-const PACKAGE: &str = "Selo.ipa";
 
 /// What Selo reads from its Documents (feature 001's contract).
 pub const PAIRING_FILE: &str = "/Documents/Pairing.plist";
@@ -38,39 +35,13 @@ fn date(unix: u64) -> String {
     format!("{y}-{m:02}-{d:02}")
 }
 
-/// The download address of `Selo.ipa` in GitHub's list of releases (newest
-/// first): the newest stable release's, else the newest prerelease's.
-pub fn package_url(releases: &serde_json::Value) -> Option<String> {
-    let with_package = |r: &&serde_json::Value| {
-        r["draft"] != true && r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == PACKAGE))
-    };
-    let list = releases.as_array()?;
-    let release = list.iter().filter(with_package).find(|r| r["prerelease"] != true)
-        .or_else(|| list.iter().find(with_package))?;
-    release["assets"].as_array()?.iter().find(|x| x["name"] == PACKAGE)?["browser_download_url"]
-        .as_str().map(str::to_string)
-}
-
-/// Downloads Selo's unsigned package into ~/.selo/selo.ipa.
+/// Downloads Selo's unsigned package (the release `release::install_url`
+/// picks) into ~/.selo/selo.ipa.
 pub async fn download_selo(progress: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
-    use std::io::Write;
-    let client = selo_core::http::client();
-    let releases: serde_json::Value = client.get(RELEASES).header("Accept", "application/vnd.github+json")
-        .send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("GitHub did not answer: {e}"))?
-        .json().await.map_err(|e| format!("GitHub's answer was unreadable: {e}"))?;
-    let url = package_url(&releases).ok_or("No Selo release was found on GitHub. Try again later.")?;
-    logf!("install: downloading {url}");
-    let mut resp = client.get(&url).timeout(Duration::from_secs(1800)).send().await
-        .and_then(|r| r.error_for_status()).map_err(|e| format!("The download failed: {e}"))?;
-    let total = resp.content_length().unwrap_or(0);
+    let releases = release::list().await?;
+    let url = release::install_url(&releases).ok_or("No Selo release was found on GitHub. Try again later.")?;
     let path = state::path("selo.ipa");
-    let mut file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    let mut done = 0u64;
-    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("The download broke: {e}"))? {
-        file.write_all(&chunk).map_err(|e| e.to_string())?;
-        done += chunk.len() as u64;
-        progress(done, total.max(done));
-    }
+    release::download(&url, &path, progress).await?;
     Ok(path)
 }
 
@@ -314,26 +285,9 @@ pub async fn deliver(session: &Session, id: &str, files: &[(&str, Vec<u8>)]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn scratch(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("selo-{:08x}-{name}", rand::random::<u32>()))
-    }
-
-    #[test]
-    fn stable_release_first_then_prerelease() {
-        let asset = |v: &str| json!({"name": "Selo.ipa", "browser_download_url": format!("https://x/{v}/Selo.ipa")});
-        let releases = json!([
-            {"tag_name": "v0.2.0-alpha.1", "prerelease": true, "draft": false, "assets": [asset("pre")]},
-            {"tag_name": "v0.1.0", "prerelease": false, "draft": false, "assets": [asset("stable")]},
-        ]);
-        assert_eq!(package_url(&releases).as_deref(), Some("https://x/stable/Selo.ipa"));
-        let only_pre = json!([
-            {"prerelease": false, "draft": false, "assets": [{"name": "other.zip"}]},
-            {"prerelease": true, "draft": false, "assets": [asset("pre")]},
-        ]);
-        assert_eq!(package_url(&only_pre).as_deref(), Some("https://x/pre/Selo.ipa"));
-        assert_eq!(package_url(&json!([])), None);
     }
 
     #[test]
