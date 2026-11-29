@@ -24,12 +24,11 @@ computations and installs held the page up ("BariStore is not running")
 while the program still ran. A native app has threads, real sockets, the
 CPU's AES/SHA instructions, direct file access and its own UI.
 
-Status (2026-11-29): feature 001 (specs/001-minimal-selo-app) built: a
-one-screen app that checks what the installer delivered into its Documents
-(`Pairing.plist`, `Certificate.p12`, `Certificate.password`; contract in
-specs/001-minimal-selo-app/contracts/documents-folder.md) and shows its own
-identifier, team and profile expiry. Host tests pass on the simulator;
-untested on device. The installer (`selo-install.wasm`) is not built yet.
+Status (2026-11-29): features tracked in specs/roadmap.md. 001 (the app's
+delivery-check screen, unsigned `Selo.ipa` releases) and 002 (the rootshell
+installer `core/`, `docs/install.sh`) are built with host tests passing;
+both untested on device (device batch: specs/002-rootshell-installer/
+quickstart.md).
 This file records the plan, what carries over from BariStore, and what must
 be checked on a device first.
 
@@ -203,13 +202,17 @@ needs from day one.
 
 ## Layout
 
+`core/` the installer, `selo-install.wasm` (Rust, wasm32-wasip1; modules
+derived from BariStore, each file says so; `main.rs` the terminal run,
+`install.rs` Selo's sign/install/delivery, `ui.rs` 34-column lines) ·
+`docs/install.sh` the install line's script (GitHub Pages) ·
 `app/` the SwiftUI app: `project.yml` (XcodeGen; run `xcodegen` in `app/`,
 the generated `Selo.xcodeproj` is not committed), `Selo/`, `SeloTests/`
 (Swift Testing, self-signed `test-*` fixtures) · `.github/workflows/
 release.yml` (tag `v*` → tests, unsigned `Selo.ipa` on the release; tags
 with `-` are prereleases) · `specs/` Spec Kit features · `docs/` sources
-and design notes. Planned: `core/` the Rust crate (from BariStore's modules
-above), the installer, `THIRD_PARTY_NOTICES.md` once derived code exists.
+and design notes. `THIRD_PARTY_NOTICES.md` BariStore's licence and the crates. Next
+(feature 003): the shared modules become a library the app links.
 
 - App identifier `io.github.fortmea.Selo`, installed as
   `io.github.fortmea.Selo.<TEAM>`. Deployment target 26.0 because the

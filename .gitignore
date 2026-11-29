@@ -6,3 +6,4 @@ app/Payload/
 *.mobileprovision
 *.p12
 !app/SeloTests/Fixtures/test-*
+core/target/
