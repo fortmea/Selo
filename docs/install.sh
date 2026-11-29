@@ -10,13 +10,8 @@ cd ~ || exit 1
 [ -d bin ] || mkdir bin
 [ -d .selo ] || mkdir .selo
 echo "Downloading the Selo installer..."
+# releases.json comes from the same site as this script.
 url=$(curl -fsSL https://fortmea.github.io/Selo/releases.json | grep -o -m 1 '"installer": *"[^"]*"' | grep -o 'https://[^"]*')
-if [ -z "$url" ]; then
-  # The page is not there: GitHub's list (newest first).
-  release=$(curl -fsSL "https://api.github.com/repos/fortmea/Selo/releases?per_page=30" \
-    | grep -o -m 1 'download/v[0-9A-Za-z.-]*/selo-install.wasm')
-  [ -n "$release" ] && url="https://github.com/fortmea/Selo/releases/$release"
-fi
 if [ -z "$url" ]; then
   echo "No Selo installer was found. Try again in a few minutes."
   exit 1

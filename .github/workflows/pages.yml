@@ -43,8 +43,14 @@ jobs:
             jq --arg repo "$repo" --slurpfile r one.json '. + {($repo): $r[0]}' picks.json > next.json
             mv next.json picks.json
           done
+          # GitHub orders releases by tag as text (alpha.9 before alpha.18):
+          # newest first by version here.
           jq -n --slurpfile selo selo.json --slurpfile picks picks.json '
-            ([$selo[0][] | select(.draft | not) | select(any(.assets[]; .name == "selo-install.wasm"))]) as $r
+            def version: ltrimstr("v") | split("-") as $p
+              | [($p[0] | split(".") | map(tonumber? // 0)),
+                 (if ($p | length) > 1 then [0] + ($p[1:] | join("-") | split(".") | map(tonumber? // .)) else [1] end)];
+            ([$selo[0][] | select(.draft | not) | select(any(.assets[]; .name == "selo-install.wasm"))]
+             | sort_by(.tag_name | version) | reverse) as $r
             | {generated: (now | todate),
                installer: ((([$r[] | select(.prerelease | not)][0]) // $r[0]) // {assets: []}
                            | [.assets[] | select(.name == "selo-install.wasm") | .browser_download_url][0]),
