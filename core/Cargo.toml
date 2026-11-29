@@ -6,6 +6,11 @@ description = "Selo's installer for rootshell: pairs, signs in, signs and instal
 license = "MIT"
 publish = false
 
+[lib]
+name = "selo_core"
+path = "src/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
 [[bin]]
 name = "selo-install"
 path = "src/main.rs"

@@ -28,7 +28,9 @@ Report:
 - How far step 2 got, and the last lines on screen if it stopped (a screenshot is enough).
 - Whether the password stayed visible after you pressed Return.
 - Selo's screen: Pairing file and Signing certificate (valid or not), the identifier's ending,
-  the expiry date.
+  the expiry date, and the Device section (Connected with your device's name and system, or
+  the sentence it shows). If iOS asks about the local network, tap Allow. Then turn
+  LocalDevVPN off, come back to Selo, tap Check again: which sentence it shows (feature 003).
 - Step 4: whether anything was asked, and whether it ended with "Selo is installed".
 - If anything failed: `cat ~/.selo/selo.log` in rootshell (it holds no password).
 

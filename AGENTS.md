@@ -26,8 +26,9 @@ CPU's AES/SHA instructions, direct file access and its own UI.
 
 Status (2026-11-29): features tracked in specs/roadmap.md. 001 (the app's
 delivery-check screen, unsigned `Selo.ipa` releases) and 002 (the rootshell
-installer `core/`, `docs/install.sh`) are built with host tests passing;
-both untested on device (device batch: specs/002-rootshell-installer/
+installer `core/`, `docs/install.sh`) and 003 (the app links the core as a
+static library and shows the device connection) are built with host tests
+passing; all untested on device (device batch: specs/002-rootshell-installer/
 quickstart.md).
 This file records the plan, what carries over from BariStore, and what must
 be checked on a device first.
@@ -202,8 +203,11 @@ needs from day one.
 
 ## Layout
 
-`core/` the installer, `selo-install.wasm` (Rust, wasm32-wasip1; modules
-derived from BariStore, each file says so; `main.rs` the terminal run,
+`core/` the Rust crate: library `selo_core` (modules derived from
+BariStore, each file says so; `ffi.rs` the C functions the app calls, see
+specs/003-device-connection/contracts/ffi.md; on iOS it runs on the native
+socket layer `rootshell/native.rs` and the one-thread `rt`, tokio not used)
+and the installer binary `selo-install.wasm` (wasm32-wasip1; `main.rs` the terminal run,
 `install.rs` Selo's sign/install/delivery, `ui.rs` 34-column lines) ·
 `docs/install.sh` the install line's script (GitHub Pages) ·
 `app/` the SwiftUI app: `project.yml` (XcodeGen; run `xcodegen` in `app/`,
@@ -211,8 +215,9 @@ the generated `Selo.xcodeproj` is not committed), `Selo/`, `SeloTests/`
 (Swift Testing, self-signed `test-*` fixtures) · `.github/workflows/
 release.yml` (tag `v*` → tests, unsigned `Selo.ipa` on the release; tags
 with `-` are prereleases) · `specs/` Spec Kit features · `docs/` sources
-and design notes. `THIRD_PARTY_NOTICES.md` BariStore's licence and the crates. Next
-(feature 003): the shared modules become a library the app links.
+and design notes. `THIRD_PARTY_NOTICES.md` BariStore's licence and the crates. The app's
+pre-build step `app/build-core.sh` builds the core for the platform
+(rustup targets aarch64-apple-ios, aarch64-apple-ios-sim).
 
 - App identifier `io.github.fortmea.Selo`, installed as
   `io.github.fortmea.Selo.<TEAM>`. Deployment target 26.0 because the

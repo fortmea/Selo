@@ -5,14 +5,25 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// `$SELO_HOME`, else `~/.selo` (rootshell gives a program
-/// `HOME=/`, its Documents folder).
+static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The folder the app chose (`set_home`), else `$SELO_HOME`, else
+/// `~/.selo` (rootshell gives a program `HOME=/`, its Documents folder).
 pub fn home() -> PathBuf {
+    if let Some(dir) = HOME.get() {
+        return dir.clone();
+    }
     if let Some(dir) = std::env::var_os("SELO_HOME") {
         return PathBuf::from(dir);
     }
     let base = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     base.join(".selo")
+}
+
+/// Where the app keeps the core's files (its Application Support): set
+/// once, before anything else; a later call keeps the first folder.
+pub fn set_home(dir: PathBuf) {
+    let _ = HOME.set(dir);
 }
 
 pub fn path(name: &str) -> PathBuf {

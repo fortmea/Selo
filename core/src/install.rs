@@ -10,13 +10,14 @@ use std::time::Duration;
 use plist::Value;
 use rsa::RsaPrivateKey;
 
-use crate::apple::gsa::{Account, GrandSlam};
-use crate::apple::portal::{self, AppId, DevCert, Portal, Team, FREE_APP_IDS};
-use crate::device::{services, session::Session};
-use crate::pairing::record::PairingRecord;
-use crate::sign::bundle::{self, Ipa, Kind, Plan, Signing};
-use crate::sign::codesign::Identity;
-use crate::{der, logf, rt, state, ui};
+use selo_core::apple::gsa::{Account, GrandSlam};
+use selo_core::apple::portal::{self, AppId, DevCert, Portal, Team, FREE_APP_IDS};
+use selo_core::device::{services, session::Session};
+use selo_core::pairing::record::PairingRecord;
+use selo_core::sign::bundle::{self, Ipa, Kind, Plan, Signing};
+use selo_core::sign::codesign::Identity;
+use crate::ui;
+use selo_core::{der, logf, rt, state};
 
 /// Selo's identifier in its package; installed as `<SELO_ID>.<TEAM>`.
 pub const SELO_ID: &str = "io.github.fortmea.Selo";
@@ -53,7 +54,7 @@ pub fn package_url(releases: &serde_json::Value) -> Option<String> {
 /// Downloads Selo's unsigned package into ~/.selo/selo.ipa.
 pub async fn download_selo(progress: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
     use std::io::Write;
-    let client = crate::http::client();
+    let client = selo_core::http::client();
     let releases: serde_json::Value = client.get(RELEASES).header("Accept", "application/vnd.github+json")
         .send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("GitHub did not answer: {e}"))?
         .json().await.map_err(|e| format!("GitHub's answer was unreadable: {e}"))?;
@@ -235,7 +236,7 @@ pub fn delivery(record: &PairingRecord, cert: &[u8], key: &RsaPrivateKey) -> Res
     let password = p12_password();
     Ok(vec![
         (PAIRING_FILE, record.to_xml()),
-        (CERTIFICATE_FILE, crate::sign::p12::pkcs12(cert, key, &password, "Selo")?),
+        (CERTIFICATE_FILE, selo_core::sign::p12::pkcs12(cert, key, &password, "Selo")?),
         (PASSWORD_FILE, password.into_bytes()),
     ])
 }
@@ -255,6 +256,10 @@ pub async fn deliver(session: &Session, id: &str, files: &[(&str, Vec<u8>)]) -> 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn scratch(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("selo-{:08x}-{name}", rand::random::<u32>()))
+    }
 
     #[test]
     fn stable_release_first_then_prerelease() {
@@ -288,10 +293,10 @@ mod tests {
     /// and the .p12 opens with the delivered password.
     #[test]
     fn delivery_is_what_selo_reads() {
-        use crate::pairing::record::{HostIdentity, Peer};
+        use selo_core::pairing::record::{HostIdentity, Peer};
         use rsa::pkcs8::DecodePrivateKey;
         let record = PairingRecord { host: HostIdentity::generate(), peer: Peer { name: "Test".into(), ..Default::default() } };
-        let dir = state::scratch("delivery");
+        let dir = scratch("delivery");
         std::fs::create_dir_all(&dir).unwrap();
         let (key_path, cert_path) = (dir.join("k.pem"), dir.join("c.der"));
         assert!(std::process::Command::new("openssl")
@@ -310,7 +315,7 @@ mod tests {
         assert_eq!(pairing["private_key"].as_data().unwrap().len(), 32);
         let password = String::from_utf8(files[2].1.clone()).unwrap();
         assert!(password.len() == 16 && password.chars().all(|c| c.is_ascii_alphanumeric()));
-        let dir = state::scratch("delivery-p12");
+        let dir = scratch("delivery-p12");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("c.p12"), &files[1].1).unwrap();
         let out = std::process::Command::new("openssl")

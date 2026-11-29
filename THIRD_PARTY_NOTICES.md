@@ -56,4 +56,5 @@ G2–G6: Apple's public CA certificates, to complete code-signing chains.
 
 ## The app (`app/`)
 
-System frameworks only; no third-party code.
+System frameworks and the core above (linked as a static library); no other third-party
+code.

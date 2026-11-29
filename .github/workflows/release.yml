@@ -15,8 +15,10 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+      - name: Toolchains
+        run: brew install xcodegen && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - name: Generate the project
-        run: brew install xcodegen && xcodegen
+        run: xcodegen
       - name: Test
         run: >
           xcodebuild test -project Selo.xcodeproj -scheme Selo -derivedDataPath build

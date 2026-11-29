@@ -15,7 +15,7 @@ host tests pass · `device` confirmed on a device by the owner
 |---|---------|-----------|-------|--------------|
 | 001 | [Minimal Selo app](001-minimal-selo-app/spec.md): delivery check screen, unsigned `Selo.ipa` releases | — | built | [batch 1](002-rootshell-installer/quickstart.md) |
 | 002 | [rootshell installer](002-rootshell-installer/spec.md): one line pairs, signs in, signs and installs Selo, delivers pairing file and certificate | 001 | built | [batch 1](002-rootshell-installer/quickstart.md) |
-| 003 | Device connection in the app: Rust core as a static library, tunnel over LocalDevVPN with the delivered pairing file | 002 | — | |
+| 003 | [Device connection in the app](003-device-connection/spec.md): Rust core as a static library, tunnel over LocalDevVPN with the delivered pairing file | 002 | built | [batch 1](002-rootshell-installer/quickstart.md) |
 | 004 | Apple account in the app: sign in, second factor, team, the delivered certificate reused | 003 | — | |
 | 005 | Install IPAs: Files, share sheet, link; sign and install | 004 | — | |
 | 006 | Refresh: apps and Selo itself before 7 days, through misagent; reminders | 005 | — | |
@@ -37,3 +37,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: 001 built (23 host tests, simulator checked); release workflow for `v*` tags.
 - 2026-11-29: roadmap created.
 - 2026-11-29: 002 built: `core/` (BariStore-derived, trimmed), 60 host tests, 2.5 MB wasm; `docs/install.sh`; release ships `selo-install.wasm`. Device batch 1 written.
+- 2026-11-29: 003 built: `core` is a library + the installer; the app links it (C ABI `selo_device_status`) and shows a Device section; 61 Rust and 28 app tests.

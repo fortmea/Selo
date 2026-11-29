@@ -32,7 +32,8 @@ installs it. The same line reinstalls Selo if it ever expires.
 
 ## Develop
 
-App (Xcode 26.5+, `brew install xcodegen`):
+App (Xcode 26.5+, `brew install xcodegen`, the Rust targets `aarch64-apple-ios` and
+`aarch64-apple-ios-sim`; the build compiles `core/` too):
 
 ```sh
 cd app && xcodegen

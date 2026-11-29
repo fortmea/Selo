@@ -3,7 +3,7 @@
 
 use std::io::BufRead;
 
-use crate::rootshell::osc::{say, style, BOLD, DIM};
+use selo_core::rootshell::osc::{say, style, BOLD, DIM};
 
 /// Columns rootshell shows on the smallest device upright (13 pt).
 pub const WIDTH: usize = 34;

@@ -5,32 +5,19 @@
 //! file and the certificate. Run again, it reinstalls Selo (the rescue).
 //! Derived from BariStore (MIT, https://github.com/barismd/BariStore).
 
-mod apple;
-mod der;
-mod device;
-mod http;
 mod install;
-mod log;
-mod mdns;
-mod net;
-mod pairing;
-mod rootshell;
-mod rt;
-mod sign;
-mod siphash;
-mod srp;
-mod state;
 mod ui;
 
 use std::cell::RefCell;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use apple::gsa::{self, Account, CodePrompt, GrandSlam};
-use apple::portal::{Portal, Team};
-use device::{services, session::{self, Session}};
-use pairing::{flow, record::PairingRecord};
-use rootshell::osc::{say, style, BOLD, GREEN};
+use selo_core::apple::gsa::{self, Account, CodePrompt, GrandSlam};
+use selo_core::apple::portal::{Portal, Team};
+use selo_core::device::{services, session::{self, Session}};
+use selo_core::pairing::{flow, record::PairingRecord};
+use selo_core::rootshell::osc::{say, style, BOLD, GREEN};
+use selo_core::{logf, rootshell, rt, state};
 
 #[cfg(target_arch = "wasm32")]
 #[global_allocator]
