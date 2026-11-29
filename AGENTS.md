@@ -167,9 +167,13 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   waits for CS_DEBUGGED, then asks for RX regions with `brk #0xf00d`
   (x16 = 1 prepare, 0 detach). "Use LiveContainer's Bundle ID" is
   recommended on iOS 26 (else a black screen). Nothing found confirmed for
-  iOS 27. Selo serves universal.js's protocol natively; custom scripts
-  (`script-data`) would need a JavaScript engine (StikDebug: AGPL, read for
-  behaviour only). Sources: livecontainer.github.io/docs/guides/jit-support,
+  iOS 27. StikDebug's universal.js (read 2026-11-29, behaviour only) has a
+  command 2 (x16 = 2): the app sends a JavaScript script (x0/x1) that the
+  debugger evaluates in the same context; scripts call `send_command`,
+  `get_pid`, `log`, `prepare_memory_region`, `hasTXM`, `resume_app`,
+  `take_screenshot`. Selo runs scripts in JavaScriptCore with these
+  (`device/script.rs`, its own driver `assets/jit/universal.js`) and answers
+  `stikdebug://enable-jit` (026, alpha.14, to confirm). Sources: livecontainer.github.io/docs/guides/jit-support,
   github.com/StikDebug/StikJIT/blob/main/INTEGRATION.md.
 
 ## Facts carried over from BariStore (device-proven unless marked)
@@ -242,6 +246,8 @@ needs from day one.
 
 - No dead code, no unused options, no extra files; zero warnings.
 - Never commit secrets, pairing records, keys, profiles or IPAs.
+- Selo answers `stikdebug://` and `stikjit://` (LiveContainer's JIT enabler
+  link): with StikDebug installed too, iOS gives the link to one of them.
 - Never store the Apple ID password; never sign the user out on our own.
 - The UI says "device", never "iPhone".
 - Mark everything "untested on device" until the owner confirms it.

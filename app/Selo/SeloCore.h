@@ -24,6 +24,9 @@ void selo_start(const char *setup, SeloTls tls, void (*event)(const char *json))
 // Free it with selo_free.
 char *selo_call(const char *request);
 
+// Stops the running operation: it answers "Cancelled.".
+void selo_cancel(void);
+
 // The answer to the question with this id; NULL cancels.
 void selo_answer(uint64_t id, const char *answer);
 

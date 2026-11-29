@@ -16,6 +16,8 @@ final class Core {
     var outcome: Outcome?
     /// Bumped after every task, so screens load again.
     var changes = 0
+    /// The app to go back to once Selo serves its JIT (it asked through a link).
+    var returnTo: URL?
 
     struct Outcome: Equatable {
         let text: String
@@ -59,7 +61,7 @@ final class Core {
     /// Runs an operation quietly: its value, or the sentence saying what failed.
     func value<T: Decodable>(_ request: [String: Any], as type: T.Type = T.self) async -> Result<T, Failure> {
         let data = (try? JSONSerialization.data(withJSONObject: request)) ?? Data()
-        let answer = await Task.detached(priority: .userInitiated) { Core.send(data) }.value
+        let answer = await Core.onCoreThread { Core.send(data) }
         switch answer {
         case .success(let value):
             do {
@@ -101,6 +103,12 @@ final class Core {
         (task, outcome) = (nil, nil)
     }
 
+    /// Stops the running task (it ends with "Cancelled.").
+    func cancel() {
+        step = "Stopping…"
+        selo_cancel()
+    }
+
     func answer(_ question: Question, with value: String?) {
         self.question = nil
         if let value {
@@ -119,6 +127,17 @@ final class Core {
         let text: String?
         init(from decoder: Decoder) throws {
             text = try? decoder.singleValueContainer().decode(String.self)
+        }
+    }
+
+    /// Runs `work` on a thread of its own with a large stack (signing and
+    /// the device's protocols nest deeply; Swift's own threads have 512 KB).
+    nonisolated private static func onCoreThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            let thread = Thread { continuation.resume(returning: work()) }
+            thread.stackSize = 16 << 20
+            thread.qualityOfService = .userInitiated
+            thread.start()
         }
     }
 
@@ -146,7 +165,12 @@ final class Core {
     fileprivate func handle(_ text: String) {
         guard let event = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return }
         if event["kind"] as? String == "keepAlive" {
-            KeepAlive.set(event["on"] as? Bool == true)
+            let on = event["on"] as? Bool == true
+            KeepAlive.set(on)
+            if on, let returnTo {
+                self.returnTo = nil
+                UIApplication.shared.open(returnTo)
+            }
             return
         }
         guard task != nil else { return }

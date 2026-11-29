@@ -73,8 +73,9 @@ struct AppsView: View {
                 }
             }
             .refreshable { await load() }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.ipa]) { result in
-                if case .success(let url) = result { receive(url) }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.ipa], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result else { return }
+                if urls.count == 1 { receive(urls[0]) } else { Task { await installAll(urls) } }
             }
             .alert("Install from a link", isPresented: $askingLink) {
                 TextField("https://…/App.ipa", text: $link)
@@ -94,11 +95,16 @@ struct AppsView: View {
                 Text("It is removed from this device with its data.")
             }
             .sheet(item: $pending) { ipa in
-                InstallSheet(ipa: ipa) { removeExtensions in
+                InstallSheet(ipa: ipa) { options in
                     pending = nil
+                    guard let options else {
+                        try? FileManager.default.removeItem(at: ipa.path)
+                        return
+                    }
                     Task {
                         await core.run("Installing \(ipa.info.name)",
-                                       ["op": "install", "path": ipa.path.path, "removeExtensions": removeExtensions])
+                                       ["op": "install", "path": ipa.path.path, "removeExtensions": options.removeExtensions,
+                                        "increasedMemory": options.increasedMemory])
                     }
                 }
             }
@@ -108,10 +114,9 @@ struct AppsView: View {
             if phase == .active { Task { await load(); await checkSelo() } }
         }
         .onChange(of: incoming, initial: true) { _, url in
-            if let url {
-                incoming = nil
-                receive(url)
-            }
+            guard let url else { return }
+            incoming = nil
+            if url.isFileURL { receive(url) } else { Task { await download(url.absoluteString) } }
         }
     }
 
@@ -178,6 +183,20 @@ struct AppsView: View {
         Task { await inspect(kept) }
     }
 
+    /// Several IPAs picked at once: installed one after another as they
+    /// are (no extensions removed), each its own task.
+    private func installAll(_ urls: [URL]) async {
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            let kept = PendingIPA.newPath()
+            let copied = (try? FileManager.default.copyItem(at: url, to: kept)) != nil
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            guard copied else { continue }
+            await core.run("Installing \(url.deletingPathExtension().lastPathComponent)", ["op": "install", "path": kept.path])
+            while core.task != nil { try? await Task.sleep(for: .milliseconds(300)) }
+        }
+    }
+
     private func download(_ text: String) async {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespaces)), url.scheme?.hasPrefix("http") == true else {
             failure = "A link starts with https://."
@@ -229,9 +248,16 @@ struct PendingIPA: Identifiable {
 }
 
 private struct InstallSheet: View {
+    struct Options {
+        let removeExtensions: Bool
+        let increasedMemory: Bool
+    }
+
     let ipa: PendingIPA
-    let install: (Bool) -> Void
+    /// The user's choice; nil when they cancelled.
+    let done: (Options?) -> Void
     @State private var removeExtensions = false
+    @State private var increasedMemory = false
 
     var body: some View {
         NavigationStack {
@@ -241,24 +267,28 @@ private struct InstallSheet: View {
                     LabeledContent("Version", value: ipa.info.version.isEmpty ? "unknown" : ipa.info.version)
                     LabeledContent("Identifier", value: ipa.info.bundleId)
                 }
-                if ipa.info.removable > 0 {
-                    Section {
+                Section {
+                    if ipa.info.removable > 0 {
                         Toggle("Remove extensions", isOn: $removeExtensions)
-                    } footer: {
-                        Text("It has \(ipa.info.extensions) extension\(ipa.info.extensions == 1 ? "" : "s"); each takes an App ID of its own (a free Apple ID has 10 a week).")
                     }
+                    Toggle("Increased Memory Limit", isOn: $increasedMemory)
+                } footer: {
+                    Text((ipa.info.removable > 0 ? "It has \(ipa.info.extensions) extension\(ipa.info.extensions == 1 ? "" : "s"); each takes an App ID of its own (a free Apple ID has 10 a week). " : "")
+                         + "Increased Memory Limit lets games and emulators use more memory.")
+                }
+                Section {
+                    ShareLink("Open in LiveContainer…", item: ipa.path)
+                } footer: {
+                    Text("Runs it inside LiveContainer instead: no App ID, no 3-app limit. Pick LiveContainer in the share sheet.")
                 }
             }
             .navigationTitle("Install")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Install") { install(removeExtensions) } }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) {
-                        try? FileManager.default.removeItem(at: ipa.path)
-                        install(false)
-                    }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Install") { done(Options(removeExtensions: removeExtensions, increasedMemory: increasedMemory)) }
                 }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { done(nil) } }
             }
         }
     }

@@ -36,6 +36,9 @@ pub struct Installed {
     pub expires: u64,
     pub installed_at: u64,
     pub remove_extensions: bool,
+    /// Increased Memory Limit asked for its App ID (kept on refresh/update).
+    #[serde(default)]
+    pub increased_memory: bool,
     pub icon_url: String,
     /// The identifier each bundle (dir in the IPA) was installed under, so a
     /// refresh keeps them.
@@ -53,6 +56,20 @@ pub struct Installed {
     pub channel: String,
     /// LiveContainer: the certificate it was last given.
     pub lc_cert: String,
+}
+
+/// How an IPA is installed (the install sheet's switches).
+#[derive(Clone, Copy, Default)]
+pub struct Options {
+    pub remove_extensions: bool,
+    pub increased_memory: bool,
+}
+
+impl From<&Json> for Options {
+    fn from(r: &Json) -> Options {
+        Options { remove_extensions: r["removeExtensions"].as_bool() == Some(true),
+                  increased_memory: r["increasedMemory"].as_bool() == Some(true) }
+    }
 }
 
 /// Selo itself, as the installer put it on the device.
@@ -347,14 +364,14 @@ fn signed_path() -> PathBuf {
 
 /// App IDs, profiles and the signature; the signed IPA at `signed_path`.
 /// `previous`: on a refresh or update, the app's identifier and its bundles'.
-async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, remove_extensions: bool,
+async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, opts: Options,
                           previous: Option<(&str, &BTreeMap<String, String>)>) -> Result<Prepared, String> {
     let portal = job.portal();
     let team = job.team.id.as_str();
     let mut ipa = rt::block_in_place(|| Ipa::read(ipa_path, &|done, total| {
         progress("Reading the app", (done * 100 / total.max(1)) as u32);
     }))?;
-    if remove_extensions {
+    if opts.remove_extensions {
         let n = ipa.drop_extensions()?;
         logf!("install: removed {n} extension files");
     }
@@ -399,6 +416,7 @@ async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, remov
     };
     step(format!("Profile{} for {}", if apps.len() == 1 { "" } else { "s" }, main.name));
     let portal = &portal;
+    let main_dir = main.dir.as_str();
     let answers = futures_util::future::join_all(apps.iter().map(|b| {
         let (app_id, group_id) = (&app_ids[b.dir.as_str()], group_id.as_deref());
         async move {
@@ -406,6 +424,13 @@ async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, remov
                 Some(group_id) => portal.assign_group(team, app_id, group_id).await.map_err(|e| e.to_string())?,
                 None => false,
             };
+            // Increased Memory Limit (works on free teams, as GetMoreRam and
+            // isideload show) comes into the new profile.
+            if opts.increased_memory && b.dir == main_dir {
+                if let Err(e) = portal.add_increased_memory(team, app_id).await {
+                    logf!("install: Increased Memory Limit refused: {e}");
+                }
+            }
             let profile = portal.profile(team, app_id).await.map_err(|e| e.to_string())?;
             Ok::<_, String>((grouped, profile))
         }
@@ -681,7 +706,7 @@ pub fn peek(path: &str) -> Result<Json, String> {
 
 /// Copies an IPA the app received into Selo's own folder (kept for a full
 /// refresh) and installs it.
-pub async fn install(path: &str, remove_extensions: bool, from: Option<Installed>) -> Result<Json, String> {
+pub async fn install(path: &str, opts: Options, from: Option<Installed>) -> Result<Json, String> {
     let dir = state::path("ipas");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let source = Path::new(path);
@@ -693,7 +718,7 @@ pub async fn install(path: &str, remove_extensions: bool, from: Option<Installed
         kept
     };
     let received = from.is_none();
-    let done = install_kept(&kept, remove_extensions, from).await;
+    let done = install_kept(&kept, opts, from).await;
     // A file the user handed over is not kept when it did not install (a
     // catalog download stays in its cache for the next try).
     if received && done.is_err() && !installed().iter().any(|e| Path::new(&e.ipa_path) == kept) {
@@ -702,7 +727,7 @@ pub async fn install(path: &str, remove_extensions: bool, from: Option<Installed
     done
 }
 
-async fn install_kept(kept: &Path, remove_extensions: bool, from: Option<Installed>) -> Result<Json, String> {
+async fn install_kept(kept: &Path, opts: Options, from: Option<Installed>) -> Result<Json, String> {
     let info = bundle::peek(kept)?;
     let entry = from.unwrap_or(Installed {
         original_id: info.id, name: info.name, version: info.version, ..Default::default()
@@ -710,14 +735,16 @@ async fn install_kept(kept: &Path, remove_extensions: bool, from: Option<Install
     let mut job = job().await?;
     step("Checking the certificate, App IDs and apps");
     let mut shared = shared(&job).await?;
-    let entry = Installed { ipa_path: kept.to_string_lossy().into(), remove_extensions, ..entry };
+    let entry = Installed { ipa_path: kept.to_string_lossy().into(), remove_extensions: opts.remove_extensions,
+                            increased_memory: opts.increased_memory, ..entry };
     let done = sign_and_install(&mut job, &mut shared, entry, None).await?;
     Ok(json!(done + &finish(&shared).await))
 }
 
 async fn sign_and_install(job: &mut Job, shared: &mut Shared, mut entry: Installed,
                           previous: Option<(String, BTreeMap<String, String>)>) -> Result<String, String> {
-    let prepared = prepare_and_sign(job, shared, Path::new(&entry.ipa_path), entry.remove_extensions,
+    let opts = Options { remove_extensions: entry.remove_extensions, increased_memory: entry.increased_memory };
+    let prepared = prepare_and_sign(job, shared, Path::new(&entry.ipa_path), opts,
                                     previous.as_ref().map(|(id, ids)| (id.as_str(), ids))).await?;
     if entry.version.is_empty() {
         entry.version = prepared.version.clone();
@@ -824,7 +851,7 @@ pub async fn install_version(key: &str, source: &str, channel: &str) -> Result<J
         source_url: version.url.clone(), icon_url: app.icon.clone(), store_key: app.key.clone(),
         origin: version.source_url.clone(), channel: version.channel.clone(), ..Default::default()
     };
-    install(&path.to_string_lossy(), false, Some(entry)).await
+    install(&path.to_string_lossy(), Options::default(), Some(entry)).await
 }
 
 /// Apps Selo installed that the device no longer has are forgotten (never
@@ -1026,11 +1053,9 @@ pub async fn delete(bundle_id: &str) -> Result<Json, String> {
     Ok(json!("Deleted. Its App IDs stay reserved until they end, and can be reused."))
 }
 
-/// JIT for an app Selo installed: the developer disk image (once), then the
-/// app started under the debugger.
-pub async fn jit(bundle_id: &str) -> Result<Json, String> {
-    let (name, kind) = installed().into_iter().find(|i| i.bundle_id == bundle_id).map(|i| (i.name, i.kind))
-        .ok_or("Selo did not install this app.")?;
+/// A connection to the device with the developer disk image mounted
+/// (downloaded once, after asking).
+async fn jit_session() -> Result<Session, String> {
     let (session, record) = super::device_session().await?;
     step("Checking the developer disk image");
     if !crate::device::jit::ddi_installed(&session).await? {
@@ -1043,21 +1068,81 @@ pub async fn jit(bundle_id: &str) -> Result<Json, String> {
             }
         }
     }
-    let status = |text: String| step(text);
-    let session = if crate::device::jit::ensure_ddi(&session, &status).await? {
+    if crate::device::jit::ensure_ddi(&session, &|text: String| step(text)).await? {
         // The debugger's service appears with the image: connect again.
         drop(session);
-        super::open_session(&record).await?
-    } else {
-        session
-    };
+        return super::open_session(&record).await;
+    }
+    Ok(session)
+}
+
+/// JIT for an app Selo installed: started under the debugger and served,
+/// or, for LiveContainer, its processes already running served.
+pub async fn jit(bundle_id: &str) -> Result<Json, String> {
+    let (name, kind) = installed().into_iter().find(|i| i.bundle_id == bundle_id).map(|i| (i.name, i.kind))
+        .ok_or("Selo did not install this app.")?;
+    let session = jit_session().await?;
     let app_path = services::installed_apps(&session).await?.iter()
         .find(|d| d.get("CFBundleIdentifier").and_then(Value::as_string) == Some(bundle_id))
         .and_then(|d| d.get("Path")).and_then(Value::as_string).map(str::to_string)
         .ok_or("This app is not on the device.")?;
     let serving = |on: bool| super::keep_alive(on);
-    crate::device::jit::enable(&session, bundle_id, &app_path, &name, takes_certificate(&kind), &status, &serving).await
-        .map(Json::String)
+    crate::device::jit::enable(&session, bundle_id, &app_path, &name, takes_certificate(&kind), &|t| step(t), &serving)
+        .await.map(Json::String)
+}
+
+/// What Selo keeps: IPAs kept for apps' full refresh, other downloads
+/// (the catalog's cache), and the developer disk image; bytes each.
+pub fn storage() -> Result<Json, String> {
+    let kept: Vec<PathBuf> = installed().into_iter().map(|e| PathBuf::from(e.ipa_path)).collect();
+    let (mut apps, mut cache) = (0u64, 0u64);
+    for entry in std::fs::read_dir(state::path("ipas")).into_iter().flatten().flatten() {
+        let size = entry.metadata().map_or(0, |m| m.len());
+        if kept.contains(&entry.path()) { apps += size } else { cache += size }
+    }
+    let ddi: u64 = std::fs::read_dir(state::path("ddi")).into_iter().flatten().flatten()
+        .map(|e| e.metadata().map_or(0, |m| m.len())).sum();
+    Ok(json!({"apps": apps, "cache": cache, "ddi": ddi}))
+}
+
+/// Removes downloads no installed app needs (their full refresh downloads
+/// again what it needs).
+pub fn clear_cache() -> Result<Json, String> {
+    let kept: Vec<PathBuf> = installed().into_iter().map(|e| PathBuf::from(e.ipa_path)).collect();
+    let mut freed = 0u64;
+    for entry in std::fs::read_dir(state::path("ipas")).into_iter().flatten().flatten() {
+        if !kept.contains(&entry.path()) {
+            freed += entry.metadata().map_or(0, |m| m.len());
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    logf!("storage: cleared {freed} bytes");
+    Ok(json!(format!("{} MB freed.", freed / 1_000_000)))
+}
+
+/// JIT another app asked for through Selo's JIT link (LiveContainer's JIT
+/// enabler): process `pid` of `bundle_id`, served with the script it named
+/// or gave (base64), Selo's universal driver otherwise.
+pub async fn jit_pid(bundle_id: &str, pid: u64, script_name: Option<&str>, script_data: Option<&str>)
+    -> Result<Json, String>
+{
+    use crate::device::jit::Driver;
+    let driver = match (script_data, script_name) {
+        (Some(data), _) => {
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim())
+                .map_err(|_| "The app's JIT script cannot be read.".to_string())?;
+            Driver::Custom(String::from_utf8_lossy(&bytes).into_owned())
+        }
+        (None, Some("legacy.js")) => Driver::Legacy,
+        _ => Driver::Universal,
+    };
+    let name = installed().into_iter().find(|i| i.bundle_id == bundle_id).map_or_else(|| bundle_id.to_string(), |i| i.name);
+    logf!("jit: {bundle_id} asks JIT for pid {pid} ({})", match &driver {
+        Driver::Universal => "universal", Driver::Legacy => "legacy", Driver::Custom(_) => "its own script" });
+    let session = jit_session().await?;
+    let serving = |on: bool| super::keep_alive(on);
+    crate::device::jit::serve_pid(&session, pid, &name, driver, &|t| step(t), &serving).await.map(Json::String)
 }
 
 #[cfg(test)]

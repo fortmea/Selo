@@ -42,7 +42,8 @@ jobs:
           path: app/Selo.ipa
 
   installer:
-    runs-on: ubuntu-latest
+    # The core's JIT scripts run in JavaScriptCore: its tests need macOS.
+    runs-on: macos-26
     defaults:
       run:
         working-directory: core
@@ -55,7 +56,7 @@ jobs:
       - name: Build selo-install.wasm
         run: |
           version="${GITHUB_REF_NAME#v}"
-          sed -i "0,/^version = .*/s//version = \"$version\"/" Cargo.toml
+          perl -0pi -e "s/^version = .*\$/version = \"$version\"/m" Cargo.toml
           cargo build --release --target wasm32-wasip1
           cp target/wasm32-wasip1/release/selo-install.wasm selo-install.wasm
       - uses: actions/upload-artifact@v4

@@ -77,6 +77,7 @@ private struct Icon: View {
 }
 
 private struct CatalogAppView: View {
+    @Environment(\.openURL) private var openURL
     let core: Core
     let app: Catalog.App
 
@@ -90,7 +91,26 @@ private struct CatalogAppView: View {
                         Text(app.developer).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if !app.category.isEmpty {
+                    LabeledContent("Category", value: app.category.capitalized)
+                }
                 if !app.description.isEmpty { Text(app.description).font(.subheadline) }
+            }
+            if !app.screenshots.isEmpty {
+                Section {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(app.screenshots, id: \.self) { shot in
+                                AsyncImage(url: URL(string: shot)) { $0.resizable().scaledToFit() } placeholder: {
+                                    Color.secondary.opacity(0.15)
+                                }
+                                .frame(height: 320)
+                                .clipShape(.rect(cornerRadius: 12))
+                            }
+                        }
+                    }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                }
             }
             Section("Versions") {
                 ForEach(app.versions) { version in
@@ -113,12 +133,27 @@ private struct CatalogAppView: View {
                         if !version.warning.isEmpty {
                             Text(version.warning).font(.caption).foregroundStyle(.orange)
                         }
+                        if !version.notes.isEmpty {
+                            Text(version.notes).font(.caption).foregroundStyle(.secondary).lineLimit(6)
+                        }
+                        if let link = liveContainerLink(version) {
+                            Button("Install in LiveContainer") { openURL(link) }
+                                .font(.caption)
+                        }
                     }
                 }
             }
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// LiveContainer downloads and runs it itself (no App ID used):
+    /// livecontainer://install?url=…
+    private func liveContainerLink(_ version: Catalog.Version) -> URL? {
+        guard !app.bundleId.hasPrefix("com.kdt.livecontainer"),
+              let encoded = version.url.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+        return URL(string: "livecontainer://install?url=\(encoded)")
     }
 }
 

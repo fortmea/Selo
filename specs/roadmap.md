@@ -25,25 +25,20 @@ host tests pass · `device` confirmed on a device by the owner
 | 010 | [Companion apps](010-companion-apps/spec.md): LiveContainer install and certificate, pairing file for SideStore, AltStore, StikDebug | 005 | built | [batch 2](004-apple-account/quickstart.md) |
 | 011 | [Project website](011-website/spec.md): fortmea.github.io/Selo, install steps, FAQ | 002 | built | — |
 | 012 | [Selo updates itself](012-self-update/spec.md): newer release signed and installed from inside Selo; rootshell only for a rescue | 006 | built | [batch 2](004-apple-account/quickstart.md) |
-
-## Proposed (from the review, 2026-11-29; not started, owner to pick)
-
-| # | Feature | Why |
-|---|---------|-----|
-| 013 | Licence for Selo (owner's choice; MIT suggested, as BariStore) | The site says open source and there is no LICENSE |
-| 014 | CI on every push and pull request (tests, builds, no release) | Tests only run on tags today |
-| 015 | "Refresh All" as an App Intent (Shortcuts automation, e.g. when charging) | No extension, no App ID; refresh without remembering |
-| 016 | Background refresh (BGAppRefreshTask) when LocalDevVPN is connected; notification as fallback | Fewer expired apps |
-| 017 | `selo://` links: add a source, install an IPA from a link, JIT for an app | One tap from a website or another app |
-| 018 | Install into LiveContainer (catalog apps and IPAs) | No App ID, beyond the 3-app limit |
-| 019 | Increased Memory Limit per app (BariStore has the code) | Emulators |
-| 020 | Storage: cache size and Clear cache in Settings | IPAs are kept and never pruned |
-| 021 | Cancel a running task; tasks that do not block quiet checks | Long installs block the device check and catalog |
-| 022 | Export the pairing file (share sheet) | Other tools, another device |
-| 023 | Catalog: screenshots, categories, release notes | The data is there already |
-| 024 | Install queue (several IPAs at once) | Convenience |
-| 026 | JIT scripts: run LiveContainer's per-app `script-data` (custom JIT scripts) in JavaScriptCore, and answer `stikdebug://enable-jit` style requests automatically (needs a URL scheme decision: Selo's own) | Apps whose script is not universal.js |
-| 025 | Standalone pairing through the system's Bonjour (AGENTS unknown 4) | A lost pairing without rootshell |
+| 013 | [Licence](013-licence/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 014 | [Continuous Integration](014-ci/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 015 | [Refresh from Shortcuts](015-refresh-shortcut/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 016 | [Background Refresh](016-background-refresh/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 017 | [Selo Links](017-links/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 018 | [Install into LiveContainer](018-livecontainer-install/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 019 | [Increased Memory Limit](019-increased-memory/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 020 | [Storage](020-storage/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 021 | [Cancel and Quiet Reads](021-cancel/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 022 | [Export the Pairing File](022-export-pairing/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 023 | [Catalog Details](023-catalog-details/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 024 | [Install Queue](024-install-queue/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
+| 025 | Standalone pairing through the system's Bonjour (AGENTS unknown 4) | 003 | — (deferred: needs a device experiment first) | |
+| 026 | [JIT scripts](026-jit-scripts/spec.md): LiveContainer's JIT link and scripts (iOS 26+/27) | 009 | built | [batch 2](004-apple-account/quickstart.md) |
 
 ## Order and rules
 
@@ -76,3 +71,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: review (alpha.10): icon added; fixed dialogs bound to constants, a TLS handler retain cycle, IPAs of failed installs left behind, exported/imported .p12 left in tmp, a shared IPA deleted with one app, Selo's record not following a reinstall, tasks dying with the screen locked. Proposed 013–025 above.
 - 2026-11-29: LiveContainer JIT, second try (alpha.12): LiveContainer restarts itself to run one of its apps, so the process Selo launched and attached to ends; Selo now attaches to the LiveContainer already running and waiting (CoreDevice listprocesses, matched by bundle path).
 - 2026-11-29: LiveContainer JIT, third try (alpha.13): read how it works on iOS 26+ (StikDebug only; SideStore does not; per-app scripts on A15+/M2+; universal.js protocol); Selo now attaches to every running LiveContainer process and logs them. Proposed 026 (custom JIT scripts).
+- 2026-11-29: 013–024 and 026 built (owner: do every suggestion); 025 deferred. JIT on iOS 26+/27: LiveContainer's apps send their own JIT script (universal.js command 2); Selo now runs scripts in JavaScriptCore and answers LiveContainer's JIT enabler link (alpha.14).

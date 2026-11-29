@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core:
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup target add wasm32-wasip1
+      - name: Test
+        run: cargo test --locked
+      - name: Build the installer
+        run: cargo build --locked --release --target wasm32-wasip1
+
+  app:
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        run: brew install xcodegen && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Generate the project
+        run: xcodegen
+      - name: Test
+        run: >
+          xcodebuild test -project Selo.xcodeproj -scheme Selo -derivedDataPath build
+          -destination "platform=iOS Simulator,name=$(xcrun simctl list devices available iPhone | grep -m1 -o 'iPhone [^(]*' | sed 's/ *$//')"

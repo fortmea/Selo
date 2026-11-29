@@ -302,6 +302,33 @@ impl Portal<'_> {
         Ok(self.call("assignApplicationGroupToAppId", Some(team), body).await.is_ok())
     }
 
+    /// Increased Memory Limit on an App ID (works on free teams, as GetMoreRam
+    /// and isideload show). Needs a new profile and a reinstall to apply.
+    pub async fn add_increased_memory(&self, team: &str, app: &AppId) -> Result<(), PortalError> {
+        let body = serde_json::json!({"data": {
+            "type": "bundleIds", "id": app.id,
+            "attributes": {"hasExclusiveManagedCapabilities": false, "teamId": team, "bundleType": "bundle",
+                           "identifier": app.identifier, "seedId": team, "name": app.name},
+            "relationships": {"bundleIdCapabilities": {"data": [{
+                "type": "bundleIdCapabilities",
+                "attributes": {"settings": [], "enabled": true},
+                "relationships": {"capability": {"data": {"id": "INCREASED_MEMORY_LIMIT", "type": "capabilities"}}}
+            }]}}
+        }});
+        let mut h = self.headers().await?;
+        h.insert("Content-Type", "application/vnd.api+json");
+        h.insert("Accept", "application/vnd.api+json");
+        let resp = self.gs.http.patch(format!("https://developerservices2.apple.com/services/v1/bundleIds/{}", app.id))
+            .headers(h).body(body.to_string()).send().await.map_err(|e| err(e.to_string()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            let status = resp.status();
+            Err(err(format!("Apple refused Increased Memory Limit (HTTP {status}): {}",
+                resp.text().await.unwrap_or_default().chars().take(200).collect::<String>())))
+        }
+    }
+
     pub async fn app_ids(&self, team: &str) -> Result<Vec<AppId>, PortalError> {
         let r = self.call("listAppIds", Some(team), Dictionary::new()).await?;
         Ok(list(&r, "appIds").into_iter().map(to_app_id).collect())

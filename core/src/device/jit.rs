@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use super::session::Session;
 use super::tcp::TcpConn;
+use super::script::{Request, Script as JsScript};
 use super::xpc::{RemoteXpc, Xpc};
 use crate::{logf, state};
 
@@ -467,8 +468,9 @@ fn script_for(name: &str) -> Script {
 /// Serves the app's JIT requests until it detaches (or for the one legacy one).
 const APP_QUIT: &str = "the app quit";
 
-async fn serve(gdb: &mut Gdb, script: Script) -> Result<(), String> {
-    let mut served = 0;
+/// legacy.js's protocol: one `brk #0x69` asking for the region x0/x1, then
+/// the debugger leaves.
+async fn serve_legacy(gdb: &mut Gdb) -> Result<(), String> {
     loop {
         let stop = gdb.command("c").await?;
         let (Some(tid), Some(pc)) = (thread_of(&stop).map(str::to_string), register(&stop, "20")) else {
@@ -487,42 +489,62 @@ async fn serve(gdb: &mut Gdb, script: Script) -> Result<(), String> {
             }
             continue;
         }
-        let immediate = (insn >> 5) & 0xFFFF;
-        let (x0, x1, x16) = (register(&stop, "00").unwrap_or(0), register(&stop, "01").unwrap_or(0),
-                             register(&stop, "10").unwrap_or(0));
-        // Moves the thread past the brk.
-        let skip = format!("P20={};thread:{tid};", le_hex(pc + 4));
-        match (script, immediate) {
-            (Script::Legacy, 0x69) => {
-                prepare_region(gdb, x0, x1).await?;
-                gdb.command(&skip).await?;
-                return Ok(());
-            }
-            (Script::Universal, 0xF00D) => {
-                gdb.command(&skip).await?;
-                match x16 {
-                    0 => return Ok(()),
-                    1 if x0 != 0 || x1 != 0 => {
-                        let mut page = x0;
-                        if page == 0 {
-                            let r = gdb.command(&format!("_M{x1:x},rx")).await?;
-                            page = u64::from_str_radix(r.trim(), 16).map_err(|_| format!("no RX memory: {r}"))?;
-                        }
-                        prepare_region(gdb, page, x1).await?;
-                        gdb.command(&format!("P0={};thread:{tid};", le_hex(page))).await?;
-                        served += 1;
-                        logf!("jit: region {served} ready at {page:#x} ({x1} bytes)");
-                    }
-                    other => logf!("jit: command {other} is not supported (needs StikDebug's script engine)"),
-                }
-            }
-            (Script::Universal, 0x69) => {
-                gdb.command(&skip).await?;
-                gdb.command(&format!("P0={};thread:{tid};", le_hex(0xE000_0069))).await?;
-            }
-            _ => {}
+        if (insn >> 5) & 0xFFFF == 0x69 {
+            let (x0, x1) = (register(&stop, "00").unwrap_or(0), register(&stop, "01").unwrap_or(0));
+            prepare_region(gdb, x0, x1).await?;
+            gdb.command(&format!("P20={};thread:{tid};", le_hex(pc + 4))).await?;
+            return Ok(());
         }
     }
+}
+
+/// Runs a JIT script against a debugger connection (not attached yet: the
+/// script attaches) until it ends.
+async fn run_script(gdb: &mut Gdb, script: JsScript) -> Result<(), String> {
+    loop {
+        match script.next() {
+            Some(Request::Command(packet)) => script.reply(gdb.command(&packet).await),
+            Some(Request::Prepare(address, size)) => {
+                script.reply(prepare_region(gdb, address, size).await.map(|_| String::new()));
+            }
+            Some(Request::Log(line)) => logf!("jit script: {line}"),
+            Some(Request::Done(result)) => return result,
+            None => crate::rt::time::sleep(Duration::from_millis(2)).await,
+        }
+    }
+}
+
+/// Whether the device has TXM (A15 and later, M2 and later): JIT needs the
+/// script's region requests there (`hasTXM()` in scripts).
+fn has_txm(session: &Session) -> bool {
+    let model = session.properties.get("ProductType").and_then(Value::as_string).unwrap_or("");
+    let major = model.trim_start_matches(|c: char| c.is_ascii_alphabetic()).split(',').next()
+        .and_then(|m| m.parse::<u32>().ok()).unwrap_or(0);
+    (model.starts_with("iPhone") || model.starts_with("iPad")) && major >= 14
+}
+
+/// What runs for a process: Selo's universal driver, legacy.js's protocol,
+/// or a script the app gave (LiveContainer's `script-data`).
+pub enum Driver {
+    Universal,
+    Legacy,
+    Custom(String),
+}
+
+/// Serves process `pid` with `driver` until it ends.
+async fn drive(session: &Session, pid: u64, driver: &Driver) -> Result<(), String> {
+    let source = match driver {
+        Driver::Legacy => {
+            let mut gdb = attach(session, pid).await?;
+            serve_legacy(&mut gdb).await?;
+            let _ = crate::rt::time::timeout(STEP, gdb.command("D")).await;
+            return Ok(());
+        }
+        Driver::Universal => super::script::UNIVERSAL.to_string(),
+        Driver::Custom(source) => source.clone(),
+    };
+    let mut gdb = debugger(session).await?;
+    run_script(&mut gdb, JsScript::start(source, pid, has_txm(session))).await
 }
 
 /// JIT for the app. `stay`: attach to the app's processes already running
@@ -542,40 +564,62 @@ pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &s
     // stopped stayed frozen after the detach (JITProbe hung).
     let pid = launch(session, bundle_id, script != Script::Detach).await?;
     logf!("jit: {bundle_id} launched as pid {pid}");
-    progress("Attaching the debugger".into());
-    let mut gdb = attach(session, pid).await?;
-    if script != Script::Detach {
-        progress(format!("JIT is on for {name}. Leave Selo in the background (do not close it) until you are done."));
-        serving(true);
-        let served = serve(&mut gdb, script).await;
-        serving(false);
-        match served {
-            Err(e) if e == APP_QUIT => return Ok(format!("{name} closed; its JIT session ended.")),
-            other => other?,
-        }
-    }
-    let _ = crate::rt::time::timeout(STEP, gdb.command("D")).await;
     if script == Script::Detach {
-        // Attach and detach is all JIT took before iOS 26. On iPhones with
+        // Attach and detach is all JIT took before iOS 26. On devices with
         // TXM it only marks the app as debugged: memory becomes executable
-        // only through the brk requests apps made for iOS 26 send.
+        // only through the requests apps made for iOS 26 send.
+        let mut gdb = attach(session, pid).await?;
+        let _ = crate::rt::time::timeout(STEP, gdb.command("D")).await;
         return Ok(format!("{name} started with JIT."));
     }
-    Ok(format!("JIT is on for {name}."))
+    let driver = if script == Script::Legacy { Driver::Legacy } else { Driver::Universal };
+    progress(format!("JIT is on for {name}. Leave Selo in the background (do not close it) until you are done."));
+    serving(true);
+    let served = drive(session, pid, &driver).await;
+    serving(false);
+    ended(name, served)
+}
+
+/// How a served session ended, as the task says it.
+fn ended(name: &str, served: Result<(), String>) -> Result<String, String> {
+    match served {
+        Ok(()) => Ok(format!("{name} finished with JIT; the session ended.")),
+        Err(e) if e == APP_QUIT => Ok(format!("{name} closed; its JIT session ended.")),
+        Err(e) => Err(e),
+    }
+}
+
+/// A process another app asked JIT for (LiveContainer's JIT enabler link):
+/// served with `driver` until it ends.
+pub async fn serve_pid(session: &Session, pid: u64, name: &str, driver: Driver, progress: &dyn Fn(String),
+                       serving: &dyn Fn(bool)) -> Result<String, String> {
+    progress(format!("JIT is on for {name}. Leave Selo in the background (do not close it) until you are done."));
+    serving(true);
+    let served = drive(session, pid, &driver).await;
+    serving(false);
+    ended(name, served)
 }
 
 const STEP: Duration = Duration::from_secs(20);
 
-/// debugserver attached to `pid` (stopped until continued).
-async fn attach(session: &Session, pid: u64) -> Result<Gdb, String> {
+/// A debugserver connection, not attached yet.
+async fn debugger(session: &Session) -> Result<Gdb, String> {
     let mut gdb = Gdb { conn: session.connect(&[DEBUG_PROXY]).await?, ack: true };
-    let attached = crate::rt::time::timeout(STEP, async {
+    crate::rt::time::timeout(STEP, async {
         gdb.send_raw(b"++").await?;
         if gdb.command("QStartNoAckMode").await? == "OK" {
             gdb.ack = false;
         }
-        gdb.command(&format!("vAttach;{pid:x}")).await
+        Ok::<_, String>(())
     }).await.map_err(|_| "debugserver did not answer".to_string())??;
+    Ok(gdb)
+}
+
+/// debugserver attached to `pid` (stopped until continued).
+async fn attach(session: &Session, pid: u64) -> Result<Gdb, String> {
+    let mut gdb = debugger(session).await?;
+    let attached = crate::rt::time::timeout(STEP, gdb.command(&format!("vAttach;{pid:x}"))).await
+        .map_err(|_| "debugserver did not answer".to_string())??;
     if attached.starts_with('E') {
         return Err(format!("debugserver could not attach to {pid} ({attached})."));
     }
@@ -584,7 +628,7 @@ async fn attach(session: &Session, pid: u64) -> Result<Gdb, String> {
 
 /// The app's processes already running (LiveContainer: its own, and the one
 /// an app runs in when it does not use LiveContainer's bundle ID), each
-/// attached and served (universal.js's protocol, as StikDebug serves the pid
+/// served by Selo's universal driver (as StikDebug serves the pid
 /// LiveContainer hands it) until it quits or detaches.
 async fn serve_running(session: &Session, app_path: &str, name: &str, progress: &dyn Fn(String),
                        serving: &dyn Fn(bool)) -> Result<String, String> {
@@ -594,29 +638,13 @@ async fn serve_running(session: &Session, app_path: &str, name: &str, progress: 
         return Err(format!("{name} is not running. Open it, start the app that needs JIT, and when {name} asks \
                             to enable JIT, come back to Selo and tap Enable JIT."));
     }
-    progress("Attaching the debugger".into());
-    let mut attached = Vec::new();
-    for (pid, path) in &pids {
-        match attach(session, *pid).await {
-            Ok(gdb) => {
-                logf!("jit: attached to {pid} ({path})");
-                attached.push((*pid, gdb));
-            }
-            Err(e) => logf!("jit: {e}"),
-        }
-    }
-    if attached.is_empty() {
-        return Err(format!("Selo could not attach to {name}: close it, start the app again, and try again."));
-    }
     progress(format!("JIT is on for {name}. Switch back to it; leave Selo in the background (do not close it) \
                       until you are done."));
     serving(true);
-    let ends = futures_util::future::join_all(attached.iter_mut().map(|(pid, gdb)| async move {
-        let end = serve(gdb, Script::Universal).await;
-        logf!("jit: {pid}: {}", end.as_ref().err().map_or("detached", String::as_str));
-        if end.is_ok() {
-            let _ = crate::rt::time::timeout(STEP, gdb.command("D")).await;
-        }
+    let ends = futures_util::future::join_all(pids.iter().map(|(pid, path)| async move {
+        logf!("jit: serving {pid} ({path})");
+        let end = drive(session, *pid, &Driver::Universal).await;
+        logf!("jit: {pid}: {}", end.as_ref().err().map_or("ended", String::as_str));
         end
     })).await;
     serving(false);

@@ -13,6 +13,8 @@ struct SettingsView: View {
     @State private var identity: InstalledIdentity?
     @State private var device: DeviceStatus?
     @State private var selfUpdate: String?
+    @State private var storage: Storage?
+    @State private var pairing: URL?
     @State private var available: String?
 
     var body: some View {
@@ -40,6 +42,31 @@ struct SettingsView: View {
                     Button("Give LiveContainer the Certificate") { Task { await core.run("Certificate", ["op": "giveCertificate"]) } }
                 }
                 .disabled(account?.signedIn != true)
+                Section {
+                    NavigationLink("JIT with LiveContainer") { JITHelpView() }
+                    if let pairing { ShareLink("Export the Pairing File", item: pairing) }
+                } header: {
+                    Text("Companion apps")
+                } footer: {
+                    Text("The pairing file lets other tools (SideStore, StikDebug) reach this device.")
+                }
+                Section {
+                    if let storage {
+                        LabeledContent("IPAs of installed apps", value: storage.apps.formatted(.byteCount(style: .file)))
+                        LabeledContent("Other downloads", value: storage.cache.formatted(.byteCount(style: .file)))
+                        LabeledContent("Developer disk image", value: storage.ddi.formatted(.byteCount(style: .file)))
+                    }
+                    Button("Clear Other Downloads") {
+                        Task {
+                            await core.run("Clearing", ["op": "clearCache"])
+                        }
+                    }
+                    .disabled((storage?.cache ?? 0) == 0)
+                } header: {
+                    Text("Storage")
+                } footer: {
+                    Text("IPAs of installed apps are kept so they can be signed again when their App ID or certificate changes.")
+                }
                 Section {
                     if let device { DeviceRows(status: device) }
                     Button("Check again") { checkDevice() }
@@ -104,6 +131,11 @@ struct SettingsView: View {
 
     private func loadAccount() async {
         if case .success(let a) = await core.value(["op": "account"], as: Account.self) { account = a }
+        if case .success(let s) = await core.value(["op": "storage"], as: Storage.self) { storage = s }
+        let folder = FileManager.default.temporaryDirectory.path
+        if case .success(let file) = await core.value(["op": "exportPairing", "folder": folder], as: ExportedFile.self) {
+            pairing = URL(filePath: file.path)
+        }
     }
 
     /// One check at a time; the screen keeps answering meanwhile.
@@ -111,6 +143,30 @@ struct SettingsView: View {
         guard device != .checking else { return }
         device = .checking
         Task { device = await DeviceStatus.check(core) }
+    }
+}
+
+/// How JIT works with LiveContainer on iOS 26 and later.
+private struct JITHelpView: View {
+    var body: some View {
+        List {
+            Section("Once") {
+                Text("Install LiveContainer through Selo (Sources).")
+                Text("LiveContainer › Settings: JIT Enabler: StikDebug. Selo answers StikDebug's link, so LiveContainer asks Selo directly. With StikDebug also installed, iOS sends the link to only one of them.")
+                Text("LiveContainer › Settings: turn on Use LiveContainer's Bundle ID.")
+            }
+            Section("For each app") {
+                Text("Long-press the app › Settings › Launch with JIT on. On A15 or M2 devices and later the app must support iOS 26 JIT; set its JIT launch script if its developer gives one.")
+                Text("Tap the app: LiveContainer opens Selo, Selo serves JIT and opens LiveContainer again. Leave Selo in the background until you are done.")
+            }
+            Section("Without the link") {
+                Text("Tap the app in LiveContainer; when it says to enable JIT, switch to Selo › Apps › LiveContainer (long-press) › Enable JIT, then switch back.")
+            }
+            Section("Check") {
+                Text("The app opens instead of waiting. JITProbe (Whetstone) shows whether JIT is available; Settings › Share the Log shows Selo's \"jit\" lines.")
+            }
+        }
+        .navigationTitle("JIT with LiveContainer")
     }
 }
 

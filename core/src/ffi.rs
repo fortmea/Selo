@@ -47,8 +47,16 @@ pub extern "C" fn selo_call(request: *const c_char) -> *mut c_char {
     let Some(request) = text_arg(request).and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
         return answer(json!({"ok": false, "error": "Selo asked in a way its core does not read."}));
     };
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    // Operations on Selo's own files run beside one that holds the device.
+    let _turn = (!engine::is_local(request["op"].as_str().unwrap_or_default()))
+        .then(|| ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner()));
     answer(engine::call(&request))
+}
+
+/// Stops the running operation (it answers "Cancelled.").
+#[no_mangle]
+pub extern "C" fn selo_cancel() {
+    engine::cancel();
 }
 
 /// The user's answer to the question with `id`; NULL when they cancelled.
@@ -99,6 +107,7 @@ mod tests {
         assert_eq!(call(r#"{"op": "nothing"}"#)["error"], "Selo's core does not know \"nothing\".");
         assert_eq!(call("not json")["ok"], false);
         assert_eq!(call(r#"{"op": "account"}"#)["value"]["signedIn"], false);
+        assert_eq!(call(r#"{"op": "storage"}"#)["value"]["cache"], 0);
         let refused = crate::rt::block_on(crate::net::TcpStream::connect_tls("example.com", 443));
         assert!(refused.is_err());
         let _ = std::fs::remove_dir_all(&dir);

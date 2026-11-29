@@ -31,7 +31,7 @@ struct TaskView: View {
                             }
                         }
                     } footer: {
-                        Text("Keep Selo open until it ends.")
+                        Text("Keep Selo open until it ends. Stop ends it; what the device already did stays done.")
                     }
                 }
             }
@@ -42,6 +42,8 @@ struct TaskView: View {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { core.dismiss() } }
                 } else if let question = core.question {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { core.answer(question, with: nil) } }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) { Button("Stop", role: .destructive) { core.cancel() } }
                 }
             }
         }

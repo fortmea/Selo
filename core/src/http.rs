@@ -235,6 +235,9 @@ impl Client {
     pub fn post(&self, url: impl AsRef<str>) -> RequestBuilder {
         self.request("POST", url)
     }
+    pub fn patch(&self, url: impl AsRef<str>) -> RequestBuilder {
+        self.request("PATCH", url)
+    }
     pub fn head(&self, url: impl AsRef<str>) -> RequestBuilder {
         self.request("HEAD", url)
     }

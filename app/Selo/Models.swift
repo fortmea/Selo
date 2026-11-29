@@ -59,6 +59,7 @@ struct Catalog: Decodable, Equatable {
         let channel: String
         let version: String
         let date: String
+        let url: String
         let size: UInt64
         let minOs: String
         let notes: String
@@ -126,4 +127,15 @@ extension UInt64 {
 struct SeloUpdate: Decodable, Equatable {
     let current: String
     let latest: String?
+}
+
+/// What Selo keeps on the device, in bytes.
+struct Storage: Decodable, Equatable {
+    let apps: UInt64
+    let cache: UInt64
+    let ddi: UInt64
+}
+
+struct ExportedFile: Decodable, Equatable {
+    let path: String
 }

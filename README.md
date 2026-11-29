@@ -57,3 +57,7 @@ Installer (Rust 1.97+, `rustup target add wasm32-wasip1`):
 ```sh
 cd core && cargo test && cargo build --release --target wasm32-wasip1
 ```
+
+## Licence
+
+MIT ([LICENSE](LICENSE)). Code derived from BariStore (MIT): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

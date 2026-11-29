@@ -58,5 +58,11 @@ G2–G6: Apple's public CA certificates, to complete code-signing chains.
 
 ## The app (`app/`)
 
-System frameworks (SwiftUI, Network for the core's TLS, UserNotifications) and the core above
+System frameworks (SwiftUI, Network for the core's TLS, UserNotifications, AVFoundation,
+BackgroundTasks, AppIntents; JavaScriptCore runs JIT scripts in the core) and the core above
 (linked as a static library); no other third-party code.
+
+## Behaviour read, nothing copied
+
+StikDebug (AGPL-3.0): the JIT script functions and the universal.js protocol, read for behaviour
+only; Selo's driver `core/assets/jit/universal.js` is its own (MIT).

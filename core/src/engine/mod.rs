@@ -76,8 +76,9 @@ fn answers() -> std::sync::MutexGuard<'static, HashMap<u64, Option<String>>> {
 
 /// Asks the app and waits for its answer (`answer`); None when the user
 /// cancelled. The device's connection keeps running meanwhile.
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
 async fn question(mut event: Value) -> Option<String> {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     event["id"] = json!(id);
     emit(event);
@@ -111,11 +112,40 @@ pub async fn open_url(message: &str, label: &str, url: &str) -> bool {
     question(json!({"kind": "open", "message": message, "label": label, "url": url})).await.as_deref() == Some("opened")
 }
 
+static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Stops the running operation (from any thread): it ends with
+/// "Cancelled." at its next step; what the device already did stays done.
+pub fn cancel() {
+    CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// Operations that only read Selo's own files: they run at once, beside a
+/// task that holds the device.
+pub fn is_local(op: &str) -> bool {
+    ["account", "apps", "peek", "storage", "exportPairing"].contains(&op)
+}
+
 /// Runs one operation (`request["op"]`): {"ok": true, "value": …} or
 /// {"ok": false, "error": "…"}.
 pub fn call(request: &Value) -> Value {
     let op = request["op"].as_str().unwrap_or_default();
-    let result = setup().and_then(|_| rt::block_on(run(op, request)));
+    if !is_local(op) {
+        CANCEL.store(false, Ordering::SeqCst);
+    }
+    // On the heap: every operation's state together is large for the
+    // stack of the app's threads (512 KB).
+    let result = setup().and_then(|_| rt::block_on(Box::pin(async {
+        let cancelled = async {
+            while !CANCEL.load(Ordering::SeqCst) || is_local(op) {
+                rt::time::sleep(Duration::from_millis(200)).await;
+            }
+        };
+        tokio::select! {
+            result = Box::pin(run(op, request)) => result,
+            () = cancelled => Err("Cancelled.".to_string()),
+        }
+    })));
     match result {
         Ok(value) => json!({"ok": true, "value": value}),
         Err(error) => {
@@ -143,12 +173,17 @@ async fn run(op: &str, r: &Value) -> Result<Value, String> {
         "appIds" => app_ids().await,
         "apps" => apps::list(),
         "peek" => apps::peek(text(r, "path")?),
-        "install" => apps::install(text(r, "path")?, r["removeExtensions"].as_bool() == Some(true), None).await,
+        "install" => apps::install(text(r, "path")?, apps::Options::from(r), None).await,
         "installVersion" => apps::install_version(text(r, "key")?, text(r, "source")?, text(r, "channel")?).await,
         "refresh" => apps::refresh(r["bundleId"].as_str()).await,
         "update" => apps::update(text(r, "bundleId")?).await,
         "delete" => apps::delete(text(r, "bundleId")?).await,
+        "storage" => apps::storage(),
+        "clearCache" => apps::clear_cache(),
+        "exportPairing" => export_pairing(text(r, "folder")?),
         "jit" => apps::jit(text(r, "bundleId")?).await,
+        "jitPid" => apps::jit_pid(text(r, "bundleId")?, r["pid"].as_u64().ok_or("Selo asked without pid.")?,
+                                  r["scriptName"].as_str(), r["scriptData"].as_str()).await,
         "checkSelo" => apps::check_selo().await,
         "updateSelo" => apps::update_selo().await,
         "givePairing" => apps::give_pairing(text(r, "bundleId")?).await,
@@ -193,6 +228,14 @@ async fn device() -> Result<Value, String> {
         }))
     };
     rt::time::timeout(Duration::from_secs(60), check).await.map_err(|_| session::NO_ROUTE.to_string())?
+}
+
+/// The pairing file (its RemotePairing keys, as other tools import it),
+/// written into `folder` for the share sheet.
+fn export_pairing(folder: &str) -> Result<Value, String> {
+    let path = PathBuf::from(folder).join("Selo-Pairing.plist");
+    std::fs::write(&path, record()?.to_remote_only_xml()).map_err(|e| e.to_string())?;
+    Ok(json!({"path": path}))
 }
 
 // --- Apple ID -----------------------------------------------------------

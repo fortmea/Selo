@@ -3,9 +3,14 @@ import SwiftUI
 @main
 struct SeloApp: App {
     @State private var core = Core.shared
-    /// An IPA another app handed to Selo (share sheet, Files' Open in).
+    /// An IPA another app handed to Selo (share sheet, Files' Open in) or a
+    /// link to one (`selo://install`).
     @State private var incoming: URL?
     @State private var tab = 0
+
+    init() {
+        BackgroundRefresh.register()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -15,11 +20,31 @@ struct SeloApp: App {
                 Tab("Settings", systemImage: "gearshape", value: 2) { SettingsView(core: core) }
             }
             .sheet(isPresented: .constant(core.task != nil)) { TaskView(core: core) }
-            .onOpenURL { url in
-                guard url.isFileURL else { return }
-                tab = 0
-                incoming = url
-            }
+            .onOpenURL(perform: open)
+        }
+    }
+
+    private func open(_ url: URL) {
+        if url.isFileURL {
+            tab = 0
+            incoming = url
+            return
+        }
+        switch Link(url) {
+        case .source(let source)?:
+            tab = 1
+            Task { await core.run("Adding the source", ["op": "addSource", "url": source]) }
+        case .install(let link)?:
+            tab = 0
+            incoming = link
+        case let .jit(bundleId, pid, scriptName, scriptData)?:
+            var request: [String: Any] = ["op": "jitPid", "bundleId": bundleId, "pid": pid]
+            request["scriptName"] = scriptName
+            request["scriptData"] = scriptData
+            core.returnTo = Link.returnURL(for: bundleId)
+            Task { await core.run("JIT", request) }
+        case nil:
+            break
         }
     }
 }
