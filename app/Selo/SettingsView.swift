@@ -63,7 +63,8 @@ struct SettingsView: View {
                     if let available {
                         Button("Update Selo to \(available)") { Task { await core.run("Updating Selo", ["op": "updateSelo"]) } }
                     }
-                    ShareLink("Share the Log", item: Core.support.appending(path: "selo.log"))
+                    let log = Core.support.appending(path: "selo.log")
+                    if FileManager.default.fileExists(atPath: log.path) { ShareLink("Share the Log", item: log) }
                 }
             }
             .navigationTitle("Settings")

@@ -52,3 +52,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: 011 site (`docs/index.html`) and 012 self-update (`core/src/release.rs`, shared with the installer) built.
 - 2026-11-29: installs in the app may take any App ID of the team, installed apps' included (reinstalling an app another tool installed, owner's request).
 - 2026-11-29: owner's JIT test (LiveContainer) failed with "mkdir custom mount path: /System/Developer [17: File exists]": an image mounted by another tool now counts as installed (alpha.9).
+- 2026-11-29: app icon; review fixes (dialogs bound to state, TLS handler leak, failed installs' IPAs and exported keys removed, Selo's record follows a reinstall, tasks keep the screen on and ask for background time) (alpha.10).

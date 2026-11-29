@@ -132,7 +132,9 @@ enum TLS {
             return 0
         }
 
+        /// Ends the connection and lets go of its handlers (they hold it).
         func cancel() {
+            connection.stateUpdateHandler = nil
             connection.cancel()
         }
     }

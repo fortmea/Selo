@@ -40,7 +40,8 @@ struct CertificatesView: View {
         .overlay { if list == nil && failure == nil { ProgressView() } }
         .navigationTitle("Certificates")
         .task(id: core.changes) { await load() }
-        .confirmationDialog("Revoke \(revoking?.name ?? "")?", isPresented: .constant(revoking != nil), titleVisibility: .visible) {
+        .confirmationDialog("Revoke \(revoking?.name ?? "")?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
+                            titleVisibility: .visible) {
             Button("Revoke", role: .destructive) {
                 if let cert = revoking { Task { await core.run("Revoking", ["op": "revokeCertificate", "serial": cert.serial]) } }
                 revoking = nil
@@ -49,7 +50,7 @@ struct CertificatesView: View {
         } message: {
             Text("Apps signed with it stop opening until they are installed again.")
         }
-        .sheet(item: Binding(get: { exported.map(Shared.init) }, set: { if $0 == nil { exported = nil } })) { shared in
+        .sheet(item: Binding(get: { exported.map(Shared.init) }, set: { if $0 == nil { forgetExport() } })) { shared in
             NavigationStack {
                 Form {
                     Section {
@@ -60,22 +61,37 @@ struct CertificatesView: View {
                     }
                 }
                 .navigationTitle("Certificate")
-                .toolbar { Button("Done") { exported = nil } }
+                .toolbar { Button("Done") { forgetExport() } }
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "p12") ?? .data]) { result in
             if case .success(let url) = result { picked = copy(url) }
         }
-        .alert("The certificate's password", isPresented: .constant(picked != nil)) {
+        .alert("The certificate's password", isPresented: Binding(get: { picked != nil }, set: { if !$0 { forgetPicked() } })) {
             SecureField("Password", text: $password)
             Button("Import") {
                 if let picked {
-                    Task { await core.run("Importing", ["op": "importCertificate", "path": picked.path, "password": password]) }
+                    let request: [String: Any] = ["op": "importCertificate", "path": picked.path, "password": password]
+                    Task {
+                        await core.run("Importing", request)
+                        try? FileManager.default.removeItem(at: picked)
+                    }
                 }
                 (picked, password) = (nil, "")
             }
-            Button("Cancel", role: .cancel) { (picked, password) = (nil, "") }
+            Button("Cancel", role: .cancel) { forgetPicked() }
         }
+    }
+
+    /// The exported .p12 holds the private key: not left in the temporary folder.
+    private func forgetExport() {
+        if let exported { try? FileManager.default.removeItem(atPath: exported.path) }
+        exported = nil
+    }
+
+    private func forgetPicked() {
+        if let picked { try? FileManager.default.removeItem(at: picked) }
+        (picked, password) = (nil, "")
     }
 
     private struct Shared: Identifiable {

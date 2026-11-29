@@ -643,14 +643,22 @@ async fn place_pairing_file(session: &Session, installed_id: &str, kind: &str, r
 /// installed it, signed with the certificate it delivered.
 fn with_selo(mut list: Vec<Installed>) -> Vec<Installed> {
     let Ok((id, version, expires)) = super::selo() else { return list };
-    if !list.iter().any(|e| e.kind == SELO) {
-        list.insert(0, Installed {
-            bundle_id: id.clone(), original_id: "io.github.fortmea.Selo".into(), name: "Selo".into(), version, expires,
-            installed_at: now(), kind: SELO.into(),
-            ids: [("Payload/Selo.app".to_string(), id)].into(), ..Default::default()
-        });
-        save_installed(&list);
+    let ids: BTreeMap<String, String> = [("Payload/Selo.app".to_string(), id.clone())].into();
+    match list.iter_mut().find(|e| e.kind == SELO) {
+        // Reinstalled by the installer (another version, team or App ID).
+        Some(e) if e.bundle_id != id || e.version != version || e.expires < expires => {
+            if e.bundle_id != id {
+                e.cert_serial.clear();
+            }
+            (e.bundle_id, e.version, e.ids, e.expires) = (id, version, ids, e.expires.max(expires));
+        }
+        Some(_) => return list,
+        None => list.insert(0, Installed {
+            bundle_id: id, original_id: "io.github.fortmea.Selo".into(), name: "Selo".into(), version, expires,
+            installed_at: now(), kind: SELO.into(), ids, ..Default::default()
+        }),
     }
+    save_installed(&list);
     list
 }
 
@@ -684,7 +692,18 @@ pub async fn install(path: &str, remove_extensions: bool, from: Option<Installed
         std::fs::copy(source, &kept).map_err(|e| format!("The file cannot be read ({e})."))?;
         kept
     };
-    let info = bundle::peek(&kept)?;
+    let received = from.is_none();
+    let done = install_kept(&kept, remove_extensions, from).await;
+    // A file the user handed over is not kept when it did not install (a
+    // catalog download stays in its cache for the next try).
+    if received && done.is_err() && !installed().iter().any(|e| Path::new(&e.ipa_path) == kept) {
+        let _ = std::fs::remove_file(&kept);
+    }
+    done
+}
+
+async fn install_kept(kept: &Path, remove_extensions: bool, from: Option<Installed>) -> Result<Json, String> {
+    let info = bundle::peek(kept)?;
     let entry = from.unwrap_or(Installed {
         original_id: info.id, name: info.name, version: info.version, ..Default::default()
     });
@@ -998,7 +1017,9 @@ pub async fn delete(bundle_id: &str) -> Result<Json, String> {
     services::uninstall(&session, bundle_id).await?;
     let mut list = installed();
     if let Some(e) = list.iter().find(|i| i.bundle_id == bundle_id) {
-        let _ = std::fs::remove_file(&e.ipa_path);
+        if list.iter().filter(|o| o.ipa_path == e.ipa_path).count() == 1 {
+            let _ = std::fs::remove_file(&e.ipa_path);
+        }
     }
     list.retain(|i| i.bundle_id != bundle_id);
     save_installed(&list);

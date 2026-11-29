@@ -83,7 +83,8 @@ struct AppsView: View {
                 Button("Download") { Task { await download(link) } }
                 Button("Cancel", role: .cancel) {}
             }
-            .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: .constant(deleting != nil), titleVisibility: .visible) {
+            .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     if let app = deleting { Task { await core.run("Deleting \(app.name)", ["op": "delete", "bundleId": app.bundleId]) } }
                     deleting = nil

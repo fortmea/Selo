@@ -1,5 +1,5 @@
-import Foundation
 import Observation
+import UIKit
 
 /// Selo's core (the Rust library): operations by name, answered with JSON
 /// (specs/004-apple-account/contracts/ffi.md). An operation run as a task
@@ -77,7 +77,14 @@ final class Core {
     func run(_ title: String, _ request: [String: Any]) async -> Bool {
         guard task == nil else { return false }
         (task, step, percent, question, outcome) = (title, "", nil, nil, nil)
+        // The device's connection lives in Selo: keep the screen on, and ask
+        // iOS for time to finish if the user leaves anyway.
+        let app = UIApplication.shared
+        app.isIdleTimerDisabled = true
+        let background = app.beginBackgroundTask(withName: title)
         let result = await value(request, as: Message.self)
+        app.endBackgroundTask(background)
+        app.isIdleTimerDisabled = false
         question = nil
         changes += 1
         switch result {
