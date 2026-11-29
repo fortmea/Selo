@@ -15,14 +15,14 @@ host tests pass · `device` confirmed on a device by the owner
 |---|---------|-----------|-------|--------------|
 | 001 | [Minimal Selo app](001-minimal-selo-app/spec.md): delivery check screen, unsigned `Selo.ipa` releases | — | built | [batch 1](002-rootshell-installer/quickstart.md) |
 | 002 | [rootshell installer](002-rootshell-installer/spec.md): one line pairs, signs in, signs and installs Selo, delivers pairing file and certificate | 001 | device | [batch 1](002-rootshell-installer/quickstart.md) |
-| 003 | [Device connection in the app](003-device-connection/spec.md): Rust core as a static library, tunnel over LocalDevVPN with the delivered pairing file | 002 | built | [batch 1](002-rootshell-installer/quickstart.md) |
-| 004 | Apple account in the app: sign in, second factor, team, the delivered certificate reused | 003 | — | |
-| 005 | Install IPAs: Files, share sheet, link; sign and install | 004 | — | |
-| 006 | Refresh: apps and Selo itself before 7 days, through misagent; reminders | 005 | — | |
-| 007 | AltSources: browse, install, updates | 005 | — | |
-| 008 | App IDs and certificates: list, free-account limits, revoke on request, .p12 import/export | 004 | — | |
-| 009 | JIT: DDI, launch and attach, scripts for listed apps | 003 | — | |
-| 010 | Companion apps: LiveContainer install and certificate, pairing file for SideStore, AltStore, StikDebug | 005 | — | |
+| 003 | [Device connection in the app](003-device-connection/spec.md): Rust core as a static library, tunnel over LocalDevVPN with the delivered pairing file | 002 | built | [batch 2](004-apple-account/quickstart.md) |
+| 004 | [Apple account in the app](004-apple-account/spec.md): sign in, second factor, team, the delivered certificate reused | 003 | built | [batch 2](004-apple-account/quickstart.md) |
+| 005 | [Install IPAs](005-install-ipas/spec.md): Files, share sheet, link; sign and install | 004 | built | [batch 2](004-apple-account/quickstart.md) |
+| 006 | [Refresh](006-refresh/spec.md): apps and Selo itself before 7 days, through misagent; reminders | 005 | built | [batch 2](004-apple-account/quickstart.md) |
+| 007 | [AltSources](007-altsources/spec.md): browse, install, updates | 005 | built | [batch 2](004-apple-account/quickstart.md) |
+| 008 | [App IDs and certificates](008-app-ids-certificates/spec.md): list, free-account limits, revoke on request, .p12 import/export | 004 | built | [batch 2](004-apple-account/quickstart.md) |
+| 009 | [JIT](009-jit/spec.md): DDI, launch and attach, scripts for listed apps | 003 | built | [batch 2](004-apple-account/quickstart.md) |
+| 010 | [Companion apps](010-companion-apps/spec.md): LiveContainer install and certificate, pairing file for SideStore, AltStore, StikDebug | 005 | built | [batch 2](004-apple-account/quickstart.md) |
 
 ## Order and rules
 
@@ -45,3 +45,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: v0.1.0-alpha.4: BariStore 1.2.1–1.2.3 pairing/runtime fixes ported (rootshell needs Location "While Using the App" to keep running in Settings).
 - 2026-11-29: first device run reached the App ID step and stopped (10 of 10 in use). Installer now offers another Apple ID and, out of App IDs, lists them and offers one no app on the device uses.
 - 2026-11-29: owner installed Selo with the installer (alpha.5): 002 on device. Every install may now take another app's App ID (rule above).
+- 2026-11-29: 004–010 built together on one app ↔ core interface (`selo_start`/`selo_call`/`selo_answer`, specs/004-apple-account/contracts/ffi.md): TLS through Network.framework (checked in the simulator: catalog over it), `core/src/engine` (account, apps, store; BariStore 1.2.3's install/store/jit ported), app tabs Apps/Sources/Settings; 80 Rust and 32 app tests. Device batch 2 written.

@@ -2,8 +2,9 @@
 //! rootshell's socket calls on the system's own sockets, for `cargo test`
 //! and debug builds off WebAssembly. They keep rootshell's rules: blocking
 //! calls, `accept` without a time limit, receive time limits answered with
-//! EAGAIN, socket numbers from 100, no TLS (rootshell's own, which only the
-//! device has). Datagrams to the mDNS group are counted and dropped, so a
+//! EAGAIN, socket numbers from 100. TLS is the system's: the app hands in
+//! Network.framework connections (`Tls`, app/Selo/TLS.swift); without them
+//! (tests, the Mac) there is none. Datagrams to the mDNS group are counted and dropped, so a
 //! test never announces "Pair with …" on the network.
 
 use std::collections::HashMap;
@@ -21,6 +22,29 @@ enum Entry {
     Listener(TcpListener),
     Stream(TcpStream),
     Udp(Option<UdpSocket>, u16),
+    /// A connection of the app's TLS: its handle.
+    Tls(i64),
+}
+
+/// The app's TLS connections (Network.framework), blocking calls on its
+/// own queue: `open` answers a handle above 0 or 0 when it failed; `send`
+/// and `recv` answer 0 when done (`recv` with `*got` = 0 at the end of the
+/// stream), 1 when `timeout_ms` (0: none) passed, and -1 when the
+/// connection failed.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Tls {
+    pub open: extern "C" fn(host: *const std::ffi::c_char, port: u16) -> i64,
+    pub send: extern "C" fn(handle: i64, data: *const u8, len: usize) -> i32,
+    pub recv: extern "C" fn(handle: i64, buf: *mut u8, len: usize, timeout_ms: u32, got: *mut usize) -> i32,
+    pub close: extern "C" fn(handle: i64),
+}
+
+static TLS: OnceLock<Tls> = OnceLock::new();
+
+/// Set once, when the app starts (`ffi::selo_start`).
+pub fn set_tls(tls: Tls) {
+    let _ = TLS.set(tls);
 }
 
 struct Socket {
@@ -60,6 +84,7 @@ enum Handle {
     Listener(TcpListener),
     Stream(TcpStream, Option<Duration>),
     Udp(UdpSocket, Option<Duration>),
+    Tls(i64, Option<Duration>),
 }
 
 fn handle(fd: i32) -> Result<Handle, i32> {
@@ -74,6 +99,7 @@ fn handle(fd: i32) -> Result<Handle, i32> {
             }
             Handle::Udp(sock.as_ref().unwrap().try_clone().map_err(|e| errno_of(&e))?, s.timeout)
         }
+        Entry::Tls(h) => Handle::Tls(*h, s.timeout),
         Entry::Tcp(_) => return Err(EINVAL),
     })
 }
@@ -165,9 +191,23 @@ pub unsafe fn rootshell_socket_connect_host(fd: i32, host: *const u8, host_len: 
     last
 }
 
-/// rootshell's TLS is Network.framework's: not here.
-pub unsafe fn rootshell_socket_tls_connect_host(_fd: i32, _host: *const u8, _len: i32, _port: u16) -> i32 {
-    ENOSYS
+/// TLS through the app's Network.framework connections, when it gave them.
+pub unsafe fn rootshell_socket_tls_connect_host(fd: i32, host: *const u8, len: i32, port: u16) -> i32 {
+    let Some(tls) = TLS.get() else { return ENOSYS };
+    if !matches!(lock().get(&fd).map(|s| &s.entry), Some(Entry::Tcp(_))) {
+        return EINVAL;
+    }
+    // SAFETY: the caller's string.
+    let Ok(host) = std::ffi::CString::new(unsafe { text(host, len) }) else { return EINVAL };
+    match (tls.open)(host.as_ptr(), port) {
+        h if h > 0 => {
+            if let Some(s) = lock().get_mut(&fd) {
+                s.entry = Entry::Tls(h);
+            }
+            0
+        }
+        _ => ECONNREFUSED,
+    }
 }
 
 pub unsafe fn rootshell_socket_send(fd: i32, buf: *const u8, len: i32, sent: *mut u32) -> i32 {
@@ -181,6 +221,14 @@ pub unsafe fn rootshell_socket_send(fd: i32, buf: *const u8, len: i32, sent: *mu
                 0
             }
             Err(_) => EIO,
+        },
+        Ok(Handle::Tls(h, _)) => match TLS.get().map(|t| (t.send)(h, data.as_ptr(), data.len())) {
+            Some(0) => {
+                // SAFETY: the caller's out-parameter.
+                unsafe { *sent = len as u32 };
+                0
+            }
+            _ => EIO,
         },
         Ok(Handle::Udp(u, _)) => match u.send(data) {
             Ok(n) => {
@@ -206,6 +254,20 @@ pub unsafe fn rootshell_socket_recv(fd: i32, buf: *mut u8, len: i32, got: *mut u
         Ok(Handle::Udp(u, timeout)) => {
             let _ = u.set_read_timeout(timeout);
             u.recv(buf)
+        }
+        Ok(Handle::Tls(h, timeout)) => {
+            let Some(tls) = TLS.get() else { return EBADF };
+            let ms = timeout.map_or(0, |t| t.as_millis().clamp(1, u32::MAX.into()) as u32);
+            let mut n = 0usize;
+            return match (tls.recv)(h, buf.as_mut_ptr(), buf.len(), ms, &mut n) {
+                0 => {
+                    // SAFETY: the caller's out-parameter.
+                    unsafe { *got = n as u32 };
+                    0
+                }
+                1 => EAGAIN,
+                _ => EIO,
+            };
         }
         Ok(Handle::Listener(_)) => return EINVAL,
         Err(e) => return e,
@@ -290,6 +352,12 @@ pub unsafe fn rootshell_socket_close(fd: i32) -> i32 {
     match lock().remove(&fd) {
         Some(Socket { entry: Entry::Stream(s), .. }) => {
             let _ = s.shutdown(std::net::Shutdown::Both);
+            0
+        }
+        Some(Socket { entry: Entry::Tls(h), .. }) => {
+            if let Some(tls) = TLS.get() {
+                (tls.close)(h);
+            }
             0
         }
         Some(_) => 0,

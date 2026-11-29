@@ -2,11 +2,13 @@
 
 ## BariStore (code in `core/src/`)
 
-The installer's modules in `core/src/` (`apple/`, `device/`, `pairing/`, `rootshell/`, `rt/`,
-`sign/`, `der.rs`, `http.rs`, `log.rs`, `mdns.rs`, `net.rs`, `siphash.rs`, `srp.rs`,
-`state.rs`) and the Apple certificates in `core/assets/certs/` are derived from
+The core's modules in `core/src/` (`apple/`, `device/` with `jit.rs`, `pairing/`, `rootshell/`,
+`rt/`, `sign/`, `engine/apps.rs`, `engine/store.rs`, `der.rs`, `http.rs`, `log.rs`, `mdns.rs`,
+`net.rs`, `siphash.rs`, `srp.rs`, `state.rs`) and the Apple certificates in `core/assets/certs/` are derived from
 [BariStore](https://github.com/barismd/BariStore) (copied 2026-11-29, then trimmed and
-renamed); `core/src/install.rs` follows its install steps. Each such file says so in its first
+renamed; `engine/`, `jit.rs` and the rest of BariStore 1.2.3's install, store and JIT code ported
+on 2026-11-29); `core/src/install.rs` and `core/src/engine/mod.rs` follow its install steps and
+app.rs. Each such file says so in its first
 line. BariStore's licence:
 
 ```text
@@ -56,5 +58,5 @@ G2–G6: Apple's public CA certificates, to complete code-signing chains.
 
 ## The app (`app/`)
 
-System frameworks and the core above (linked as a static library); no other third-party
-code.
+System frameworks (SwiftUI, Network for the core's TLS, UserNotifications) and the core above
+(linked as a static library); no other third-party code.

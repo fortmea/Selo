@@ -7,6 +7,8 @@ pub mod apple;
 pub mod der;
 pub mod device;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod engine;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 pub mod http;
 pub mod log;

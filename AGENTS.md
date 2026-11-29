@@ -24,12 +24,12 @@ computations and installs held the page up ("BariStore is not running")
 while the program still ran. A native app has threads, real sockets, the
 CPU's AES/SHA instructions, direct file access and its own UI.
 
-Status (2026-11-29): features tracked in specs/roadmap.md. 001 (the app's
-delivery-check screen, unsigned `Selo.ipa` releases) and 002 (the rootshell
-installer `core/`, `docs/install.sh`) and 003 (the app links the core as a
-static library and shows the device connection) are built with host tests
-passing; all untested on device (device batch: specs/002-rootshell-installer/
-quickstart.md).
+Status (2026-11-29): features tracked in specs/roadmap.md. 002 (the
+rootshell installer) is confirmed on a device (owner installed Selo with it,
+alpha.5). 001, 003 and 004–010 (Apple ID in the app, installing IPAs,
+refresh, AltSources, App IDs and certificates, JIT, companion apps) are built
+with host and simulator tests passing; untested on device (device batch 2:
+specs/004-apple-account/quickstart.md).
 This file records the plan, what carries over from BariStore, and what must
 be checked on a device first.
 
@@ -106,6 +106,8 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   serves `install.sh` at https://fortmea.github.io/Selo/; releases carry
   `selo-install.wasm` and the unsigned `Selo.ipa`.
 - Device tests come in batches the owner runs; keep their effort low.
+- Every install may take the App ID of an app not on the device instead of
+  a new one, the user picking (owner, 2026-11-29): installer and app.
 - Spec Kit for every feature (owner, 2026-11-29): principles in
   `.specify/memory/constitution.md`, features under `specs/`.
 
@@ -126,6 +128,14 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
    Mode's "Pair with …" entry appearing.
 5. **LocalDevVPN + Selo**: the VPN check (a datagram to 10.7.0.1 at the
    socket's own port comes back) and the tunnel from a native app.
+
+## Facts learnt on the device
+
+- 2026-11-29: rootshell must have Location "While Using the App" with
+  Location Diary Mode, or iOS suspends it while the user is in Settings
+  typing the pairing code (BariStore 1.2.1–1.2.3 fixes ported, alpha.4).
+- 2026-11-29: a free Apple ID used by other tools can have all 10 App IDs
+  taken; the installer then offers one of an app not on the device (alpha.5).
 
 ## Facts carried over from BariStore (device-proven unless marked)
 
@@ -204,9 +214,12 @@ needs from day one.
 ## Layout
 
 `core/` the Rust crate: library `selo_core` (modules derived from
-BariStore, each file says so; `ffi.rs` the C functions the app calls, see
-specs/003-device-connection/contracts/ffi.md; on iOS it runs on the native
-socket layer `rootshell/native.rs` and the one-thread `rt`, tokio not used)
+BariStore, each file says so; `ffi.rs` the C functions the app calls and
+`engine/` the operations behind them (account, `apps.rs` install/refresh/
+JIT/companions, `store.rs` catalog), see specs/004-apple-account/contracts/
+ffi.md; on iOS it runs on the native socket layer `rootshell/native.rs`, whose
+TLS sockets are the app's Network.framework connections (`app/Selo/TLS.swift`),
+and the one-thread `rt`, tokio not used)
 and the installer binary `selo-install.wasm` (wasm32-wasip1; `main.rs` the terminal run,
 `install.rs` Selo's sign/install/delivery, `ui.rs` 34-column lines) ·
 `docs/install.sh` the install line's script (GitHub Pages) ·

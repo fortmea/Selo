@@ -27,6 +27,8 @@ pub mod files;
 pub mod osc;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::{set_tls, Tls};
 
 pub const AF_INET: i32 = 2;
 pub const SOCK_STREAM: i32 = 1;

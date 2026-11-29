@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn free_team_app_id_limit() {
         let ids: Vec<AppId> = (0..10).map(|i| AppId {
-            id: i.to_string(), identifier: format!("a.{i}"), expires: 1_796_515_200 + (9 - i) * 86_400,
+            id: i.to_string(), identifier: format!("a.{i}"), name: String::new(), features: Default::default(), expires: 1_796_515_200 + (9 - i) * 86_400,
         }).collect();
         assert_eq!(no_room(&ids), "No App ID left: 10 of 10 are in use. The next one frees up on 2026-12-06.");
         let on_device: Vec<String> = (0..8).map(|i| format!("a.{i}")).collect();
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn selo_keeps_its_identifier() {
-        let app = |i: &str| AppId { id: i.into(), identifier: i.into(), expires: 0 };
+        let app = |i: &str| AppId { id: i.into(), identifier: i.into(), name: String::new(), features: Default::default(), expires: 0 };
         let own = installed_id("T");
         assert_eq!(selo_id(&[app("a.1")], "T", ""), own);
         assert_eq!(selo_id(&[app("a.1")], "T", "a.1\n"), "a.1");

@@ -1,0 +1,23 @@
+# Quickstart: Device batch 2 (owner) — features 003–010
+
+Before: Selo installed by the installer line (batch 1), LocalDevVPN connected on Wi-Fi, Developer
+Mode on. Update Selo first: paste the installer line in rootshell again (it installs the newest
+release over the old one).
+
+1. Settings › Sign In: your Apple ID, then the code. Expect the Apple ID and team shown.
+   Settings › Certificates: one marked "Selo signs with it".
+2. Settings › Device: Connected with the device's name.
+3. Sources: the list loads. Open LiveContainer › Install (stable). When asked for an App ID,
+   try "A new App ID" or one of an app not on this device. At the end LiveContainer opens to
+   store the certificate (tap Open LiveContainer).
+4. Apps: LiveContainer listed with 7 days. Tap Refresh All: it ends with "refreshed" and no
+   reinstall. Selo itself shows its days left.
+5. Apps › + › From Files: any small IPA; Install.
+6. Settings › App IDs: count left and which are on this device.
+7. Optional: an emulator from Sources, then its menu › Enable JIT (asks before downloading
+   the disk image).
+
+Report: how far each step got and the sentence shown when something failed (a screenshot of
+the task sheet), and Settings › Share the Log (it holds no password).
+
+Untested on device.

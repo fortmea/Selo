@@ -191,6 +191,71 @@ pub struct Plan {
     pub add_files: Vec<(String, Vec<u8>)>,
 }
 
+/// The app an IPA file holds, read without unpacking it.
+pub struct Peek {
+    pub name: String,
+    pub id: String,
+    pub version: String,
+    /// See `extension_counts`.
+    pub extensions: usize,
+    pub removable: usize,
+}
+
+pub fn peek(path: &std::path::Path) -> Result<Peek, String> {
+    let mut zip = archive(path)?;
+    let (extensions, removable) = extension_counts(zip.file_names());
+    let name = (0..zip.len()).filter_map(|i| zip.name_for_index(i).map(str::to_string))
+        .find(|n| n.starts_with("Payload/") && n.ends_with(".app/Info.plist") && n.matches('/').count() == 2)
+        .ok_or("This IPA has no app in Payload/.")?;
+    let mut data = Vec::new();
+    zip.by_name(&name).map_err(|e| e.to_string())?.read_to_end(&mut data).map_err(|e| e.to_string())?;
+    let info = plist::from_bytes::<Value>(&data).ok().and_then(Value::into_dictionary)
+        .ok_or("The app's Info.plist cannot be read.")?;
+    let text = |k: &str| info.get(k).and_then(Value::as_string).unwrap_or("").to_string();
+    let id = text("CFBundleIdentifier");
+    if id.is_empty() {
+        return Err("The app has no bundle identifier.".into());
+    }
+    let name = [text("CFBundleDisplayName"), text("CFBundleName"), text("CFBundleExecutable")]
+        .into_iter().find(|s| !s.is_empty()).unwrap_or_default();
+    Ok(Peek { name, id, version: text("CFBundleShortVersionString"), extensions, removable })
+}
+
+/// From an IPA's file names: how many bundles besides the app need an App
+/// ID of their own (extensions, a watch app), and how many of them Remove
+/// extensions takes out (the app's PlugIns/ and Extensions/).
+pub fn extension_counts<'a>(names: impl IntoIterator<Item = &'a str>) -> (usize, usize) {
+    let dirs: std::collections::BTreeSet<&str> = names.into_iter().filter_map(|n| n.strip_suffix("/Info.plist"))
+        .filter(|d| d.starts_with("Payload/")
+            && matches!(is_bundle_dir(d.rsplit('/').next().unwrap_or("")), Some(Kind::App | Kind::Extension)))
+        .collect();
+    let Some(main) = dirs.iter().find(|d| d.matches('/').count() == 1) else { return (0, 0) };
+    let (plugins, extensions) = (format!("{main}/PlugIns/"), format!("{main}/Extensions/"));
+    let removable = dirs.iter().filter(|d| d.starts_with(&plugins) || d.starts_with(&extensions)).count();
+    (dirs.len() - 1, removable)
+}
+
+/// An IPA file opened as a zip, read through `Source`: zip reads its
+/// directory a few bytes at a time, asking where it is twice an entry and
+/// moving once, and std's BufReader made each of those a call to rootshell
+/// and dropped its buffer (four calls an entry, minutes for a big app with
+/// the page not answering). zip looks for the directory's end from the
+/// file's end back to its start: a file that is no zip would be read whole,
+/// so its last 64 KB must hold it.
+fn archive(path: &Path) -> Result<zip::ZipArchive<Source>, String> {
+    let not_ipa = || "This file is not an IPA.".to_string();
+    let mut source = Source::open(path)?;
+    let tail = source.len.min(22 + 65535);
+    source.seek(SeekFrom::Start(source.len - tail)).map_err(|e| e.to_string())?;
+    let mut last = vec![0u8; tail as usize];
+    source.read_exact(&mut last).map_err(|_| not_ipa())?;
+    if !last.windows(4).any(|w| w == b"PK\x05\x06") {
+        return Err(not_ipa());
+    }
+    source.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    zip::ZipArchive::new(source).map_err(|_| not_ipa())
+}
+
 fn is_bundle_dir(name: &str) -> Option<Kind> {
     if name.ends_with(".app") {
         Some(Kind::App)
@@ -213,7 +278,7 @@ impl Ipa {
     pub fn read(path: &Path, progress: &dyn Fn(u64, u64)) -> Result<Ipa, String> {
         let mut files = BTreeMap::new();
         let mut order = Vec::new();
-        let source = zip::ZipArchive::new(Source::open(path)?).map_err(|e| format!("not an IPA (zip): {e}"))?;
+        let source = archive(path)?;
         {
             let mut zip = source.clone();
             let mut entries = Vec::new();
@@ -281,6 +346,17 @@ impl Ipa {
             return Err("no app found in Payload/".into());
         }
         Ok(out)
+    }
+
+    /// Removes app extensions (PlugIns/ and Extensions/) of the main app.
+    pub fn drop_extensions(&mut self) -> Result<usize, String> {
+        let app = self.main_app()?;
+        let before = self.files.len();
+        let plugins = format!("{}/PlugIns/", app.dir);
+        let extensions = format!("{}/Extensions/", app.dir);
+        self.files.retain(|p, _| !p.starts_with(&plugins) && !p.starts_with(&extensions));
+        self.order.retain(|p| !p.starts_with(&plugins) && !p.starts_with(&extensions));
+        Ok(before - self.files.len())
     }
 
     pub fn main_app(&self) -> Result<Bundle, String> {

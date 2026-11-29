@@ -9,6 +9,7 @@ use super::tcp::TcpConn;
 
 pub const LOCKDOWN: &[&str] = &["com.apple.mobile.lockdown.remote.trusted", "com.apple.mobile.lockdown.remote.untrusted"];
 pub const AFC: &[&str] = &["com.apple.afc.shim.remote"];
+pub const MISAGENT: &[&str] = &["com.apple.misagent.shim.remote"];
 pub const INSTALL: &[&str] = &["com.apple.mobile.installation_proxy.shim.remote"];
 pub const HOUSE_ARREST: &[&str] = &["com.apple.mobile.house_arrest.shim.remote"];
 
@@ -100,9 +101,11 @@ const OP_DATA: u64 = 0x02;
 const OP_REMOVE: u64 = 0x08;
 const OP_MKDIR: u64 = 0x09;
 const OP_OPEN: u64 = 0x0D;
+const OP_READ: u64 = 0x0F;
 const OP_OPEN_RESULT: u64 = 0x0E;
 const OP_WRITE: u64 = 0x10;
 const OP_CLOSE: u64 = 0x14;
+pub const READ: u64 = 1;
 pub const WRITE_TRUNCATE: u64 = 3;
 
 pub struct Afc {
@@ -214,6 +217,22 @@ impl Afc {
         self.fclose(handle).await
     }
 
+    pub async fn read_file(&mut self, path: &str, limit: usize) -> Result<Vec<u8>, String> {
+        let handle = self.fopen(path, READ).await?;
+        let mut out = Vec::new();
+        while out.len() < limit {
+            let mut req = handle.to_le_bytes().to_vec();
+            req.extend_from_slice(&(256u64 * 1024).to_le_bytes());
+            let block = self.op(OP_READ, &req, &[]).await?;
+            if block.is_empty() {
+                break;
+            }
+            out.extend_from_slice(&block);
+        }
+        let _ = self.fclose(handle).await;
+        Ok(out)
+    }
+
 }
 
 // --- installation_proxy ----------------------------------------------------
@@ -265,6 +284,39 @@ pub async fn install(session: &Session, ipa: &std::path::Path, progress: &mut dy
 }
 
 /// User apps: bundle id, names, version, signer.
+pub async fn uninstall(session: &Session, bundle_id: &str) -> Result<(), String> {
+    let mut s = ServiceConn::open(session, INSTALL).await?;
+    s.send(&dict(&[
+        ("Command", Value::String("Uninstall".into())),
+        ("ApplicationIdentifier", Value::String(bundle_id.into())),
+    ])).await?;
+    loop {
+        let reply = s.recv().await?;
+        if let Some(e) = reply.get("Error") {
+            return Err(format!("uninstall failed: {e:?}"));
+        }
+        if reply.get("Status").and_then(Value::as_string) == Some("Complete") {
+            return Ok(());
+        }
+    }
+}
+
+/// Installs a provisioning profile (misagent, as idevice's MIT client and
+/// AltServer/SideStore's refresh use it): an installed app signed with a
+/// certificate the profile lists runs until the new profile expires.
+pub async fn install_profile(session: &Session, profile: &[u8]) -> Result<(), String> {
+    let mut s = ServiceConn::open(session, MISAGENT).await?;
+    let reply = s.request(&dict(&[
+        ("MessageType", Value::String("Install".into())),
+        ("Profile", Value::Data(profile.to_vec())),
+        ("ProfileType", Value::String("Provisioning".into())),
+    ])).await?;
+    match reply.get("Status").and_then(Value::as_unsigned_integer) {
+        Some(0) => Ok(()),
+        status => Err(format!("the device refused the profile (status {status:?})")),
+    }
+}
+
 pub async fn installed_apps(session: &Session) -> Result<Vec<Dictionary>, String> {
     let mut s = ServiceConn::open(session, INSTALL).await?;
     let attrs: Vec<Value> = ["CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName",

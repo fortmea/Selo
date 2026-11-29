@@ -1,44 +1,60 @@
-//! What the app calls (specs/003-device-connection/contracts/ffi.md): plain
-//! C functions taking paths and answering JSON, run to completion on the
-//! calling thread.
+//! What the app calls (specs/004-apple-account/contracts/ffi.md): plain C
+//! functions. `selo_call` runs one operation of `engine` to completion on
+//! the calling thread, one at a time; while it runs, the core tells the app
+//! its steps and questions through the event function given to
+//! `selo_start`, and the app answers with `selo_answer`.
 
 use std::ffi::{c_char, CStr, CString};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-use crate::device::{services, session::{self, Session}};
-use crate::pairing::record::PairingRecord;
-use crate::{logf, rt, state};
+use crate::rootshell::{set_tls, Tls};
+use crate::{engine, state};
 
-const NO_PAIRING: &str = "No pairing file: run the installer line in rootshell.";
-
-fn path_arg(ptr: *const c_char) -> Option<PathBuf> {
+fn text_arg(ptr: *const c_char) -> Option<String> {
     if ptr.is_null() {
         return None;
     }
     // SAFETY: the app passes a NUL-terminated string that outlives the call.
-    unsafe { CStr::from_ptr(ptr) }.to_str().ok().map(PathBuf::from)
+    unsafe { CStr::from_ptr(ptr) }.to_str().ok().map(str::to_string)
 }
 
 fn answer(value: Value) -> *mut c_char {
     CString::new(value.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
-fn failed(reason: impl Into<String>) -> Value {
-    json!({"connected": false, "error": reason.into()})
+/// Once, when the app starts. `setup`: {"documents": Selo's Documents (the
+/// installer's delivery), "support": a private folder for the core's
+/// files, "selfId", "selfVersion" and "selfExpires": Selo as installed}.
+#[no_mangle]
+pub extern "C" fn selo_start(setup: *const c_char, tls: Tls, event: extern "C" fn(*const c_char)) {
+    let Some(setup) = text_arg(setup).and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return };
+    let text = |key: &str| setup[key].as_str().unwrap_or_default().to_string();
+    state::set_home(PathBuf::from(text("support")));
+    set_tls(tls);
+    engine::start(engine::Setup {
+        documents: PathBuf::from(text("documents")), self_id: text("selfId"), self_version: text("selfVersion"),
+        self_expires: setup["selfExpires"].as_u64().unwrap_or(0), event,
+    });
 }
 
-/// Whether Selo reaches the device through LocalDevVPN with the pairing
-/// file in `documents`; the host's files go in `support`.
+/// Runs `request` ({"op": …}); the answer is JSON to free with `selo_free`.
 #[no_mangle]
-pub extern "C" fn selo_device_status(documents: *const c_char, support: *const c_char) -> *mut c_char {
-    let (Some(documents), Some(support)) = (path_arg(documents), path_arg(support)) else {
-        return answer(failed("Selo passed no folder."));
+pub extern "C" fn selo_call(request: *const c_char) -> *mut c_char {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let Some(request) = text_arg(request).and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
+        return answer(json!({"ok": false, "error": "Selo asked in a way its core does not read."}));
     };
-    state::set_home(support);
-    answer(device_status(&documents))
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    answer(engine::call(&request))
+}
+
+/// The user's answer to the question with `id`; NULL when they cancelled.
+#[no_mangle]
+pub extern "C" fn selo_answer(id: u64, value: *const c_char) {
+    engine::answer(id, text_arg(value));
 }
 
 /// Frees an answer of this library.
@@ -50,56 +66,41 @@ pub extern "C" fn selo_free(text: *mut c_char) {
     }
 }
 
-fn device_status(documents: &Path) -> Value {
-    let Some(record) = std::fs::read(documents.join("Pairing.plist")).ok()
-        .and_then(|bytes| PairingRecord::from_bytes(&bytes)) else {
-        return failed(NO_PAIRING);
-    };
-    rt::block_on(async {
-        match rt::time::timeout(Duration::from_secs(60), connect(&record)).await {
-            Ok(Ok(value)) => value,
-            Ok(Err(reason)) => {
-                logf!("device: {reason}");
-                failed(reason)
-            }
-            Err(_) => failed(session::NO_ROUTE),
-        }
-    })
-}
-
-async fn connect(record: &PairingRecord) -> Result<Value, String> {
-    session::route().await?;
-    let s = match rt::time::timeout(Duration::from_secs(45), Session::open(record)).await {
-        Ok(result) => result.map_err(|e| e.to_string())?,
-        Err(_) => return Err(session::NO_ROUTE.into()),
-    };
-    let developer_mode = services::developer_mode(&s).await.ok().flatten();
-    let text = |key: &str, fallback: &str| {
-        s.properties.get(key).and_then(plist::Value::as_string).unwrap_or(fallback).to_string()
-    };
-    Ok(json!({
-        "connected": true,
-        "name": text("DeviceName", &record.peer.name),
-        "model": text("ProductType", &record.peer.model),
-        "version": text("OSVersion", ""),
-        "developerMode": developer_mode,
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    extern "C" fn open(_: *const c_char, _: u16) -> i64 { 0 }
+    extern "C" fn send(_: i64, _: *const u8, _: usize) -> i32 { -1 }
+    extern "C" fn recv(_: i64, _: *mut u8, _: usize, _: u32, _: *mut usize) -> i32 { -1 }
+    extern "C" fn close(_: i64) {}
+    extern "C" fn event(_: *const c_char) {}
+
+    fn call(request: &str) -> Value {
+        let request = CString::new(request).unwrap();
+        let text = selo_call(request.as_ptr());
+        // SAFETY: an answer of this library, read before it is freed.
+        let value = serde_json::from_str(unsafe { CStr::from_ptr(text) }.to_str().unwrap()).unwrap();
+        selo_free(text);
+        value
+    }
+
+    /// Without a pairing file the device check says so without the network;
+    /// a TLS connection the app's bridge refuses is refused; unknown
+    /// operations and requests are answered, not crashed on.
     #[test]
-    fn no_pairing_file_is_said_without_the_network() {
+    fn answers_through_the_c_functions() {
         let dir = state::scratch("ffi");
         std::fs::create_dir_all(&dir).unwrap();
-        let documents = CString::new(dir.to_str().unwrap()).unwrap();
-        let text = selo_device_status(documents.as_ptr(), documents.as_ptr());
-        // SAFETY: an answer of this library, read before it is freed.
-        let value: Value = serde_json::from_str(unsafe { CStr::from_ptr(text) }.to_str().unwrap()).unwrap();
-        selo_free(text);
+        let setup = CString::new(json!({"documents": dir, "support": dir, "selfId": "io.github.fortmea.Selo.T",
+                                         "selfVersion": "1"}).to_string()).unwrap();
+        selo_start(setup.as_ptr(), Tls { open, send, recv, close }, event);
+        assert_eq!(call(r#"{"op": "device"}"#), json!({"ok": false, "error": engine::NO_PAIRING}));
+        assert_eq!(call(r#"{"op": "nothing"}"#)["error"], "Selo's core does not know \"nothing\".");
+        assert_eq!(call("not json")["ok"], false);
+        assert_eq!(call(r#"{"op": "account"}"#)["value"]["signedIn"], false);
+        let refused = crate::rt::block_on(crate::net::TcpStream::connect_tls("example.com", 443));
+        assert!(refused.is_err());
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(value, json!({"connected": false, "error": NO_PAIRING}));
     }
 }

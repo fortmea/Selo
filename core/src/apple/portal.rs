@@ -86,6 +86,8 @@ fn is_free(t: &Dictionary) -> bool {
 pub struct AppId {
     pub id: String,
     pub identifier: String,
+    pub name: String,
+    pub features: Dictionary,
     /// Unix seconds; 0 when Apple gives none (paid teams).
     pub expires: u64,
 }
@@ -239,6 +241,67 @@ impl Portal<'_> {
         Err(err("Apple issued a certificate but does not list it yet; try again in a minute"))
     }
 
+    /// Options › Apple ID › Certificates › Import: the key of a certificate
+    /// the team still lists (Selo's on another device, exported there)
+    /// becomes the one Selo signs with, so both devices sign with one
+    /// certificate and neither has to revoke the other's.
+    pub async fn adopt(&self, team: &str, cert_der: &[u8], key: &RsaPrivateKey) -> Result<String, PortalError> {
+        let modulus = key.to_public_key().to_pkcs1_der().map_err(|e| err(e.to_string()))?.as_bytes().to_vec();
+        let info = der::cert_info(cert_der).map_err(err)?;
+        if !spki_matches(info.spki, &modulus) {
+            return Err(err("The key in the file does not belong to its certificate."));
+        }
+        let listed = self.certificates(team).await?.into_iter()
+            .find(|c| c.get("certContent").and_then(Value::as_data) == Some(cert_der))
+            .ok_or_else(|| err("This Apple ID does not list that certificate: it belongs to another Apple ID, or it \
+                                was revoked. Export it again where it is used."))?;
+        let der = key.to_pkcs8_der().map_err(|e| err(e.to_string()))?;
+        state::write_private(&state::path("signing-key.der"), der.as_bytes()).map_err(|e| err(e.to_string()))?;
+        Ok(DevCert::listed(&listed, cert_der, key.clone()).serial)
+    }
+
+    pub async fn update_features(&self, team: &str, app: &AppId, features: Dictionary) -> Result<AppId, PortalError> {
+        let mut body = features;
+        body.insert("appIdId".into(), Value::String(app.id.clone()));
+        let r = self.call("updateAppId", Some(team), body).await?;
+        Ok(r.get("appId").and_then(Value::as_dictionary).map(to_app_id).unwrap_or_else(|| app.clone()))
+    }
+
+    /// The portal's id of an app group, created when missing; None when the
+    /// team refuses groups.
+    pub async fn group_id(&self, team: &str, group: &str) -> Result<Option<String>, PortalError> {
+        let r = self.call("listApplicationGroups", Some(team), Dictionary::new()).await?;
+        if let Some(g) = list(&r, "applicationGroupList").into_iter().find(|g| s(g, "identifier") == group) {
+            return Ok(Some(s(g, "applicationGroup")));
+        }
+        let mut body = Dictionary::new();
+        body.insert("identifier".into(), Value::String(group.into()));
+        body.insert("name".into(), Value::String(clean_name(&format!("Selo {group}"))));
+        match self.call("addApplicationGroup", Some(team), body).await {
+            Ok(r) => Ok(r.get("applicationGroup").and_then(Value::as_dictionary).map(|g| s(g, "applicationGroup"))),
+            Err(e) => {
+                logf!("portal: cannot create group {group}: {e}");
+                Ok(None)
+            }
+        }
+    }
+
+    /// Enables App Groups on the App ID when it is off and assigns the group
+    /// (`group_id`). Returns false when the team refuses.
+    pub async fn assign_group(&self, team: &str, app: &AppId, group_id: &str) -> Result<bool, PortalError> {
+        if app.features.get("APG3427HIY").and_then(Value::as_boolean) != Some(true) {
+            let mut f = Dictionary::new();
+            f.insert("APG3427HIY".into(), Value::Boolean(true));
+            if self.update_features(team, app, f).await.is_err() {
+                return Ok(false);
+            }
+        }
+        let mut body = Dictionary::new();
+        body.insert("appIdId".into(), Value::String(app.id.clone()));
+        body.insert("applicationGroups".into(), Value::String(group_id.into()));
+        Ok(self.call("assignApplicationGroupToAppId", Some(team), body).await.is_ok())
+    }
+
     pub async fn app_ids(&self, team: &str) -> Result<Vec<AppId>, PortalError> {
         let r = self.call("listAppIds", Some(team), Dictionary::new()).await?;
         Ok(list(&r, "appIds").into_iter().map(to_app_id).collect())
@@ -267,6 +330,8 @@ fn to_app_id(d: &Dictionary) -> AppId {
     AppId {
         id: s(d, "appIdId"),
         identifier: s(d, "identifier"),
+        name: s(d, "name"),
+        features: d.get("features").and_then(Value::as_dictionary).cloned().unwrap_or_default(),
         expires: match d.get("expirationDate") {
             Some(Value::Date(t)) => std::time::SystemTime::from(*t).duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs()).unwrap_or(0),
