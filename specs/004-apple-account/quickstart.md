@@ -12,7 +12,8 @@ release over the old one).
    store the certificate (tap Open LiveContainer).
 4. Apps: LiveContainer listed with 7 days. Tap Refresh All: it ends with "refreshed" and no
    reinstall. Selo itself shows its days left.
-5. Apps › + › From Files: any small IPA; Install.
+5. Apps › + › From Files: an IPA of an app already on the device (your modified YouTube);
+   Install; pick "Replace … keeping its data". No new App ID is made.
 6. Settings › App IDs: count left and which are on this device.
 7. Self-update (012): when a newer release is out, Apps shows "Update Selo to …": tap it; Selo
    closes; open it again and check Settings › This app › Version. Nothing asked in rootshell.

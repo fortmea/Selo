@@ -28,9 +28,10 @@ host tests pass · `device` confirmed on a device by the owner
 
 ## Order and rules
 
-- Every install (the installer, 005, 007, 010) MAY use the App ID of an app not on the device
-  instead of a new one: the user is shown the team's App IDs and picks; a new App ID stays the
-  default (owner, 2026-11-29).
+- Every install (the installer, 005, 007, 010) MAY use an App ID the team has instead of a new
+  one: the user is shown the team's App IDs and picks; a new App ID stays the first choice
+  (owner, 2026-11-29). In the app any App ID may be taken, an installed app's too (installing
+  over it: the same app keeps its data); the installer offers only apps not on the device.
 
 - Features are built in number order; a feature starts only when what it depends on is `built`.
 - The installer (002) comes first because nothing reaches a device without it; its device batch
@@ -49,3 +50,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: owner installed Selo with the installer (alpha.5): 002 on device. Every install may now take another app's App ID (rule above).
 - 2026-11-29: 004–010 built together on one app ↔ core interface (`selo_start`/`selo_call`/`selo_answer`, specs/004-apple-account/contracts/ffi.md): TLS through Network.framework (checked in the simulator: catalog over it), `core/src/engine` (account, apps, store; BariStore 1.2.3's install/store/jit ported), app tabs Apps/Sources/Settings; 80 Rust and 32 app tests. Device batch 2 written.
 - 2026-11-29: 011 site (`docs/index.html`) and 012 self-update (`core/src/release.rs`, shared with the installer) built.
+- 2026-11-29: installs in the app may take any App ID of the team, installed apps' included (reinstalling an app another tool installed, owner's request).

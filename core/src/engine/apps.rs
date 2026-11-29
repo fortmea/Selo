@@ -200,13 +200,45 @@ fn identifiers(apps: &[&bundle::Bundle], main: &bundle::Bundle, main_new: &str,
     }).collect()
 }
 
-/// The roadmap's rule (owner, 2026-11-29): an app that needs a new App ID
-/// may take instead the App ID of an app not on this device. The user picks;
-/// a new one comes first while the team has room. None: a new App ID.
-async fn choose_app_id(name: &str, needed: usize, left: usize, free: bool, spare: &[&AppId])
+/// An App ID an app may take instead of a new one.
+struct Candidate<'a> {
+    app_id: &'a AppId,
+    /// An app on the device is installed under it: it is replaced.
+    on_device: bool,
+    /// It was made for this same app (its own identifier, or a copy's).
+    same_app: bool,
+}
+
+/// The team's App IDs an app may take (owner, 2026-11-29: any of them, the
+/// same app's or another's, on the device or not), extensions' App IDs left
+/// out: the same app on the device first (a reinstall that keeps its data),
+/// then App IDs of apps not on the device, then other apps on the device.
+fn candidates<'a>(existing: &'a [AppId], on_device: &[String], original: &str, team: &str) -> Vec<Candidate<'a>> {
+    let extension = |id: &str| existing.iter().any(|e| id.starts_with(&format!("{}.", e.identifier)));
+    let original = original.strip_suffix(&format!(".{team}")).unwrap_or(original);
+    let same = |id: &str| {
+        let base = id.strip_suffix(&format!(".{team}")).unwrap_or(id);
+        base == original || base.strip_prefix(original).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let mut list: Vec<Candidate<'a>> = existing.iter().filter(|a| !extension(&a.identifier)).map(|a| Candidate {
+        app_id: a, on_device: on_device.contains(&a.identifier), same_app: same(&a.identifier),
+    }).collect();
+    let rank = |c: &Candidate| match (c.same_app, c.on_device) {
+        (true, true) => 0,
+        (true, false) => 1,
+        (false, false) => 2,
+        (false, true) => 3,
+    };
+    list.sort_by_key(|c| (rank(c), c.app_id.expires));
+    list
+}
+
+/// The roadmap's rule: every install may take an App ID the team has
+/// instead of a new one; the user picks. None: a new App ID.
+async fn choose_app_id(name: &str, needed: usize, left: usize, free: bool, candidates: &[Candidate<'_>])
     -> Result<Option<String>, String>
 {
-    if spare.is_empty() {
+    if candidates.is_empty() {
         return Ok(None);
     }
     let room = needed <= left;
@@ -214,17 +246,22 @@ async fn choose_app_id(name: &str, needed: usize, left: usize, free: bool, spare
     if room {
         options.push(if free { format!("A new App ID ({left} of {FREE_APP_IDS} left)") } else { "A new App ID".into() });
     }
-    let labels: Vec<String> = spare.iter().map(|a| format!("{} ({}, until {})", a.name, a.identifier, date(a.expires))).collect();
+    let labels: Vec<String> = candidates.iter().map(|c| {
+        let a = c.app_id;
+        match (c.on_device, c.same_app) {
+            (true, true) => format!("Replace {name} on this device, keeping its data ({})", a.identifier),
+            (true, false) => format!("Replace {} on this device ({})", a.name, a.identifier),
+            (false, _) => format!("{} ({}, until {})", a.name, a.identifier, date(a.expires)),
+        }
+    }).collect();
     options.extend(labels.iter().cloned());
-    let message = if room {
-        format!("{name} can take a new App ID, or the App ID of an app not on this device (an app your other \
-                 device uses keeps working there until its next refresh).")
-    } else {
-        format!("{name} needs {needed} new App IDs and {left} of {FREE_APP_IDS} are left. It can take the App ID of an \
-                 app not on this device (an app your other device uses keeps working there until its next refresh).")
+    let need = if room { String::new() } else {
+        format!(" It needs {needed} new App IDs and {left} of {FREE_APP_IDS} are left.")
     };
+    let message = format!("Which App ID does {name} take?{need} An App ID of an app on this device replaces that app; \
+                           one of an app your other device uses keeps working there until its next refresh.");
     let pick = ask("App ID", &message, &options).await.ok_or("Cancelled.")?;
-    Ok(labels.iter().position(|l| *l == pick).map(|i| spare[i].identifier.clone()))
+    Ok(labels.iter().position(|l| *l == pick).map(|i| candidates[i].app_id.identifier.clone()))
 }
 
 /// Makes the App IDs fit a free team's 10: the app's own may be another
@@ -240,9 +277,9 @@ async fn fit_app_ids(job: &Job, apps: &[&bundle::Bundle], main: &bundle::Bundle,
     let mut spare: Vec<&AppId> = existing.iter()
         .filter(|a| !in_use(&a.identifier, &shared.on_device) && !taken.contains(&a.identifier)).collect();
     spare.sort_by_key(|a| a.expires);
-    if !previous && !known(&ids[&main.dir]) {
-        let mains: Vec<&AppId> = spare.iter().copied().filter(|a| !a.identifier.contains(&format!("{}.", ids[&main.dir]))).collect();
-        if let Some(pick) = choose_app_id(&main.name, missing(ids), left, job.team.free, &mains).await? {
+    if !previous {
+        let choices = candidates(existing, &shared.on_device, &main.id, &job.team.id);
+        if let Some(pick) = choose_app_id(&main.name, missing(ids), left, job.team.free, &choices).await? {
             logf!("install: {} takes App ID {pick}", main.name);
             *ids = identifiers(apps, main, &pick, None);
             spare.retain(|a| a.identifier != pick);
@@ -1026,6 +1063,20 @@ mod tests {
         assert_eq!(kind_for("com.SideStore.SideStore", false), SIDESTORE);
         assert_eq!(kind_for("com.stik.stikdebug", false), STIKDEBUG);
         assert!(!reads_pairing_file(LIVECONTAINER) && reads_pairing_file(LIVECONTAINER_SIDESTORE));
+    }
+
+    #[test]
+    fn app_ids_to_take() {
+        let id = |i: &str, expires: u64| AppId { id: i.into(), identifier: i.into(), name: i.into(),
+                                                 features: Dictionary::new(), expires };
+        let existing = [id("com.other.T", 5), id("com.google.ios.youtube.T", 9), id("com.google.ios.youtube.T.widget", 1),
+                        id("com.gone.T", 3), id("com.google.ios.youtube2.T", 2), id("com.google.ios.youtubemusic.T", 1)];
+        let on = ["com.other.T".to_string(), "com.google.ios.youtube.T".to_string()];
+        let list = candidates(&existing, &on, "com.google.ios.youtube", "T");
+        let order: Vec<(&str, bool, bool)> = list.iter().map(|c| (c.app_id.identifier.as_str(), c.on_device, c.same_app)).collect();
+        assert_eq!(order, [("com.google.ios.youtube.T", true, true), ("com.google.ios.youtube2.T", false, true),
+                           ("com.google.ios.youtubemusic.T", false, false), ("com.gone.T", false, false),
+                           ("com.other.T", true, false)]);
     }
 
     #[test]

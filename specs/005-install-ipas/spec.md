@@ -21,7 +21,8 @@ The user taps + and picks an IPA in Files, or shares one to Selo, or pastes a li
 1. **Given** an IPA in Files, **When** the user picks it and taps Install, **Then** it is installed and listed with its days left.
 2. **Given** an app that needs a new App ID and App IDs of apps not on this device, **When** it installs, **Then** Selo asks: a new App ID or one of those (roadmap rule).
 3. **Given** a free team without App IDs left, **When** it installs, **Then** Selo offers only App IDs of apps not on this device, or says when one frees up.
-4. **Given** SideStore, AltStore, LiveContainer+SideStore or StikDebug, **When** installed, **Then** it gets the pairing file (and SideStore/AltStore their certificate).
+4. **Given** an app already on the device installed by another tool (e.g. a modified YouTube), **When** its IPA is installed and the user picks "Replace … keeping its data", **Then** it is installed over it with its App ID, no new App ID made.
+5. **Given** SideStore, AltStore, LiveContainer+SideStore or StikDebug, **When** installed, **Then** it gets the pairing file (and SideStore/AltStore their certificate).
 
 ### Edge Cases
 
@@ -35,7 +36,7 @@ The user taps + and picks an IPA in Files, or shares one to Selo, or pastes a li
 
 - **FR-001**: Selo MUST accept IPAs from Files, from other apps (Open in / share) and from a link.
 - **FR-002**: Selo MUST show name, version and identifier before installing, and offer Remove extensions when there are any.
-- **FR-003**: Every install MUST offer, optionally, the App ID of an app not on this device instead of a new one.
+- **FR-003**: Every new install MUST offer, optionally, any App ID the team has instead of a new one: the same app's on the device first (a reinstall that keeps its data), then App IDs of apps not on the device, then other apps on the device (which it replaces); extensions' App IDs are not offered (owner, 2026-11-29).
 - **FR-004**: Selo MUST register the device, use one App ID per app and extension (an app group for the stores and LiveContainer), get profiles, sign, install and record the app.
 - **FR-005**: Selo MUST keep the IPA for a full refresh, in its private folder.
 - **FR-006**: All text in English; "device", never "iPhone".
