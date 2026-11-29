@@ -197,19 +197,23 @@ async fn pair() -> Result<PairingRecord, String> {
     result
 }
 
-/// The saved Apple session while Apple accepts it, else a sign-in.
+/// The saved Apple session while Apple accepts it, else a sign-in; the
+/// user may pick another Apple ID (the saved one is replaced only when
+/// that sign-in works).
 async fn apple() -> Result<(GrandSlam, Account), String> {
+    ui::step("Apple ID");
     if let Some(saved) = Account::load() {
-        ui::step(&format!("Apple ID {}", saved.email));
-        match gsa::resume().await {
-            Ok(pair) => return Ok(pair),
-            Err(e) => {
-                logf!("apple: saved session unusable: {e}");
-                ui::hint("Apple asks to sign in again.");
+        let accounts = [saved.email.clone(), "Another Apple ID".to_string()];
+        if ui::choose("Sign Selo with:", &accounts).ok_or("Cancelled.")? == 0 {
+            match gsa::resume().await {
+                Ok(pair) => return Ok(pair),
+                Err(e) => {
+                    logf!("apple: saved session unusable: {e}");
+                    ui::hint("Apple asks to sign in again.");
+                }
             }
         }
     }
-    ui::step("Apple ID");
     ui::hint("Your password goes to Apple only; Selo never keeps it.");
     let email = ui::ask("Email:").ok_or("Cancelled.")?;
     let password = ui::ask_secret("Password:").ok_or("Cancelled.")?;

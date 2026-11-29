@@ -38,3 +38,5 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: roadmap created.
 - 2026-11-29: 002 built: `core/` (BariStore-derived, trimmed), 60 host tests, 2.5 MB wasm; `docs/install.sh`; release ships `selo-install.wasm`. Device batch 1 written.
 - 2026-11-29: 003 built: `core` is a library + the installer; the app links it (C ABI `selo_device_status`) and shows a Device section; 61 Rust and 28 app tests.
+- 2026-11-29: v0.1.0-alpha.4: BariStore 1.2.1–1.2.3 pairing/runtime fixes ported (rootshell needs Location "While Using the App" to keep running in Settings).
+- 2026-11-29: first device run reached the App ID step and stopped (10 of 10 in use). Installer now offers another Apple ID and, out of App IDs, lists them and offers one no app on the device uses.

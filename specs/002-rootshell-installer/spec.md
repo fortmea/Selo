@@ -52,8 +52,8 @@ asked while the saved ones work, Selo is reinstalled and its expiry moves forwar
 
 1. **Given** a saved pairing that still works, **When** the line runs again, **Then** no pairing is
    asked.
-2. **Given** a saved Apple sign-in that Apple still accepts, **When** the line runs again, **Then**
-   no password is asked.
+2. **Given** a saved Apple sign-in that Apple still accepts, **When** the line runs again and the
+   user keeps that Apple ID, **Then** no password is asked.
 3. **Given** a reinstall, **When** it finishes, **Then** Selo keeps its App ID and is signed with
    the same certificate as before, and the delivered files are replaced.
 
@@ -106,10 +106,15 @@ the next one frees up.
   to type in Settings ("Pair with Selo"), and keep the pairing for later runs.
 - **FR-004**: The installer MUST sign in to the user's Apple ID from the terminal (email, password,
   verification code with every way Apple offers), keep the session (never the password) for
-  later runs, and let the user choose a team when there are several.
+  later runs, and let the user choose a team when there are several. With a saved session it
+  MUST ask whether to sign with that Apple ID or another one; the saved session is replaced
+  only when the other sign-in works.
 - **FR-005**: The installer MUST register the device, get or create the development certificate,
   use the App ID `io.github.fortmea.Selo.<TEAM>` (creating it only when missing), and get its
-  profile.
+  profile. When a free team has no App ID left, it MUST list the team's App IDs with their end
+  dates and which are on the device, and offer to sign Selo with one no app on the device is
+  installed under (remembered for later runs while Apple lists it); else it stops naming the
+  next date one frees up.
 - **FR-006**: The installer MUST download the unsigned `Selo.ipa` from Selo's latest release (or
   newest prerelease), sign it with the user's certificate and the profile, and install it.
 - **FR-007**: After installing, the installer MUST write into Selo's Documents `Pairing.plist`,

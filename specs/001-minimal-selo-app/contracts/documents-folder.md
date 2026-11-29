@@ -11,5 +11,5 @@ The installer writes these files through house_arrest (`VendDocuments`) into the
 
 Rules:
 - The installer replaces all three on every run; Selo never writes or deletes them.
-- Base identifier: `io.github.fortmea.Selo`; installed as `io.github.fortmea.Selo.<TEAM>`.
+- Base identifier: `io.github.fortmea.Selo`; installed as `io.github.fortmea.Selo.<TEAM>`, or under another App ID of the team when a free team had none left (feature 002, FR-005).
 - The folder is not shown in the Files app.

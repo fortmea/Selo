@@ -105,15 +105,47 @@ async fn certificate(portal: &Portal<'_>, team: &str) -> Result<DevCert, String>
     }
 }
 
-/// Selo's App ID: the team's when it has one, else a new one. A free team
-/// holds 10 at a time, each for 7 days after it was made.
-fn app_id_room(ids: &[AppId], team: &Team) -> Result<(), String> {
-    if !team.free || ids.len() < FREE_APP_IDS {
-        return Ok(());
-    }
+/// The identifier Selo is installed under: its own App ID when the team
+/// lists it, else one it took over earlier (saved in ~/.selo/selo-id), else
+/// its own, to be made.
+fn selo_id(ids: &[AppId], team: &str, saved: &str) -> String {
+    let own = installed_id(team);
+    let listed = |i: &str| ids.iter().any(|a| a.identifier == i);
+    if !listed(&own) && listed(saved.trim()) { saved.trim().to_string() } else { own }
+}
+
+fn no_room(ids: &[AppId]) -> String {
     let next = ids.iter().map(|a| a.expires).filter(|e| *e > 0).min()
         .map(|e| format!(" The next one frees up on {}.", date(e))).unwrap_or_default();
-    Err(format!("No App ID left: {} of {FREE_APP_IDS} are in use.{next}", ids.len()))
+    format!("No App ID left: {} of {FREE_APP_IDS} are in use.{next}", ids.len())
+}
+
+/// The team's App IDs no app on the device is installed under, soonest
+/// ending first: Selo can be signed with one of them and replaces nothing.
+fn spare(ids: &[AppId], on_device: &[String]) -> Vec<AppId> {
+    let mut spare: Vec<AppId> = ids.iter().filter(|a| !on_device.contains(&a.identifier)).cloned().collect();
+    spare.sort_by_key(|a| a.expires);
+    spare
+}
+
+/// A free team holds 10 App IDs, each for 7 days after it was made. When
+/// they are all in use, lists them and offers one no app on the device
+/// uses.
+fn take_over(ids: &[AppId], on_device: &[String]) -> Result<AppId, String> {
+    ui::text(&no_room(ids));
+    ui::text("Your App IDs:");
+    for a in ids {
+        let here = if on_device.contains(&a.identifier) { ", on this device" } else { "" };
+        ui::text(&format!("- {} (until {}{here})", a.identifier, date(a.expires)));
+    }
+    let spare = spare(ids, on_device);
+    if spare.is_empty() {
+        return Err("Each App ID belongs to an app on this device: delete one of those apps, or wait for the date above.".into());
+    }
+    let mut labels: Vec<String> = spare.iter().map(|a| a.identifier.clone()).collect();
+    labels.push("None: stop here".into());
+    let pick = ui::choose("Sign Selo with the App ID of an app not on this device:", &labels).ok_or("Cancelled.")?;
+    spare.get(pick).cloned().ok_or_else(|| no_room(ids))
 }
 
 /// Apple's intermediate and root certificates, to put the chain into the
@@ -162,13 +194,13 @@ pub struct Installed {
 pub async fn install_selo(job: &Job<'_>, package: &Path, progress: &dyn Fn(&str, u32)) -> Result<Installed, String> {
     let portal = Portal { gs: job.gs, account: job.account };
     let team = job.team.id.as_str();
-    let id = installed_id(team);
     let (cert, device, app_ids, on_device) = tokio::join!(certificate(&portal, team),
         portal.ensure_device(team, job.udid, job.device_name), portal.app_ids(team),
         services::installed_apps(job.session));
     device.map_err(|e| e.to_string())?;
     let (cert, app_ids) = (cert?, app_ids.map_err(|e| e.to_string())?);
-    let first = !on_device?.iter().any(|d| d.get("CFBundleIdentifier").and_then(Value::as_string) == Some(&id));
+    let on_device: Vec<String> = on_device?.iter()
+        .filter_map(|d| d.get("CFBundleIdentifier").and_then(Value::as_string).map(str::to_string)).collect();
 
     let mut ipa = rt::block_in_place(|| Ipa::read(package, &|done, total| {
         progress("Reading Selo", (done * 100 / total.max(1)) as u32);
@@ -178,15 +210,23 @@ pub async fn install_selo(job: &Job<'_>, package: &Path, progress: &dyn Fn(&str,
         return Err(format!("The downloaded package is not Selo ({}).", main.id));
     }
 
+    let id = selo_id(&app_ids, team, &std::fs::read_to_string(state::path("selo-id")).unwrap_or_default());
     let app_id = match app_ids.iter().find(|a| a.identifier == id) {
         Some(a) => a.clone(),
-        None => {
-            app_id_room(&app_ids, job.team)?;
+        None if !job.team.free || app_ids.len() < FREE_APP_IDS => {
             let added = portal.add_app_id(team, &id, "Selo").await.map_err(|e| e.to_string())?;
             logf!("install: new App ID {}", added.identifier);
             added
         }
+        None => {
+            let taken = take_over(&app_ids, &on_device)?;
+            state::write_private(&state::path("selo-id"), taken.identifier.as_bytes()).map_err(|e| e.to_string())?;
+            logf!("install: Selo takes over App ID {}", taken.identifier);
+            taken
+        }
     };
+    let id = app_id.identifier.clone();
+    let first = !on_device.contains(&id);
     let profile = portal.profile(team, &app_id).await.map_err(|e| e.to_string())?;
     let p = bundle::profile_plist(&profile)?;
     let expires = match p.get("ExpirationDate") {
@@ -279,14 +319,24 @@ mod tests {
 
     #[test]
     fn free_team_app_id_limit() {
-        let team = |free| Team { id: "T".into(), name: "T".into(), free };
         let ids: Vec<AppId> = (0..10).map(|i| AppId {
-            id: i.to_string(), identifier: format!("a.{i}"), expires: 1_796_515_200 + i * 86_400,
+            id: i.to_string(), identifier: format!("a.{i}"), expires: 1_796_515_200 + (9 - i) * 86_400,
         }).collect();
-        let message = app_id_room(&ids, &team(true)).unwrap_err();
-        assert_eq!(message, "No App ID left: 10 of 10 are in use. The next one frees up on 2026-12-06.");
-        assert!(app_id_room(&ids, &team(false)).is_ok());
-        assert!(app_id_room(&ids[..9], &team(true)).is_ok());
+        assert_eq!(no_room(&ids), "No App ID left: 10 of 10 are in use. The next one frees up on 2026-12-06.");
+        let on_device: Vec<String> = (0..8).map(|i| format!("a.{i}")).collect();
+        let spare: Vec<String> = spare(&ids, &on_device).into_iter().map(|a| a.identifier).collect();
+        assert_eq!(spare, ["a.9", "a.8"]);
+        assert!(super::spare(&ids, &ids.iter().map(|a| a.identifier.clone()).collect::<Vec<_>>()).is_empty());
+    }
+
+    #[test]
+    fn selo_keeps_its_identifier() {
+        let app = |i: &str| AppId { id: i.into(), identifier: i.into(), expires: 0 };
+        let own = installed_id("T");
+        assert_eq!(selo_id(&[app("a.1")], "T", ""), own);
+        assert_eq!(selo_id(&[app("a.1")], "T", "a.1\n"), "a.1");
+        assert_eq!(selo_id(&[app("a.1"), app(&own)], "T", "a.1"), own);
+        assert_eq!(selo_id(&[app("a.2")], "T", "a.1"), own);
     }
 
     /// What Selo checks (feature 001): the pairing file has its four keys,

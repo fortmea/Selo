@@ -220,6 +220,7 @@ pre-build step `app/build-core.sh` builds the core for the platform
 (rustup targets aarch64-apple-ios, aarch64-apple-ios-sim).
 
 - App identifier `io.github.fortmea.Selo`, installed as
-  `io.github.fortmea.Selo.<TEAM>`. Deployment target 26.0 because the
+  `io.github.fortmea.Selo.<TEAM>` (or, for a free team out of App IDs, a
+  spare App ID the user picks, saved in `~/.selo/selo-id`). Deployment target 26.0 because the
   installed Xcode is 26.5 (iOS 26.5 SDK); 27 stays the supported minimum;
   raise the target with Xcode 27. No app icon yet.

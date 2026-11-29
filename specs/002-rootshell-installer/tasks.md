@@ -41,6 +41,11 @@ description: "Tasks for the rootshell installer"
 - [X] T013 Trim: `cargo build --release --target wasm32-wasip1` and `cargo test` with zero warnings, no `#[allow(dead_code)]`; remove what the installer does not use
 - [X] T014 Update `AGENTS.md` (status, `core/`, install line), `README.md` (Install section), `specs/roadmap.md` (002 built); device batch in `specs/002-rootshell-installer/quickstart.md`
 
+## Phase 7: After the first device run (2026-11-29)
+
+- [X] T015 [US1] In `core/src/main.rs` `apple()`: with a saved session, ask "Sign Selo with:" the saved email or "Another Apple ID"; the other sign-in overwrites the session only when it works (FR-004)
+- [X] T016 [US1] In `core/src/install.rs`: out of free App IDs → list them (end date, on this device), offer the spare ones (no app on the device under them, soonest ending first), save the pick in `~/.selo/selo-id`; `selo_id` prefers Selo's own App ID, then the saved one while listed; tests `free_team_app_id_limit`, `selo_keeps_its_identifier` (FR-005)
+
 ## Dependencies
 
 Setup → Foundational → US1 (T006 ∥ T007 → T008 → T009, T010) → US2 → US3 → Polish.
