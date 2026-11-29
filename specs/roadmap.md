@@ -75,3 +75,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: alpha.14 on the owner's device: LiveContainer said "JIT acquisition will continue in StikDebug" and nothing happened: its link has no pid at first. Selo now serves by bundle id and lets the later request (pid + script) replace the session (alpha.15).
 - 2026-11-29: 025 built as an experiment (owner: do the suggestions now): Pair Again in Settings, announced with the system's Bonjour (alpha.16).
 - 2026-11-29: owner, new device: Developer Mode not listed. It appears once the installer offers the pairing; docs had it as a prerequisite. Installer hint and docs fixed (alpha.17).
+- 2026-11-29: GitHub API rate limit hit in tests: releases.json published with the site (Pages from a workflow), read by install.sh, the installer, self-update and the catalog picks (alpha.18).

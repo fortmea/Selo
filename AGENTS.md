@@ -188,6 +188,11 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   announcement makes it appear (BariStore's fact); turning it on restarts
   the device, so the line runs twice. Docs and the installer's lines say so.
 
+- 2026-11-29: GitHub's API rate-limited the owner's tests (60 requests an
+  hour per address without a token). Releases now come from releases.json
+  on the site, refreshed by the Pages workflow (every 6 hours and after
+  each release); the API is only a fallback.
+
 ## Facts carried over from BariStore (device-proven unless marked)
 
 Read BariStore's AGENTS.md for the full record; these are the ones Selo
@@ -276,7 +281,9 @@ and the one-thread `rt`, tokio not used)
 `release.rs` Selo's own releases (installer and self-update)
 and the installer binary `selo-install.wasm` (wasm32-wasip1; `main.rs` the terminal run,
 `install.rs` Selo's sign/install/delivery, `ui.rs` 34-column lines) ·
-`docs/install.sh` the install line's script and `docs/index.html` the site (GitHub Pages) ·
+`docs/install.sh` the install line's script and `docs/index.html` the site, published by
+`.github/workflows/pages.yml` with `releases.json` (Selo's and the picks' releases: devices never
+call GitHub's API, 60 requests an hour per address) ·
 `app/` the SwiftUI app: `project.yml` (XcodeGen; run `xcodegen` in `app/`,
 the generated `Selo.xcodeproj` is not committed), `Selo/`, `SeloTests/`
 (Swift Testing, self-signed `test-*` fixtures) · `.github/workflows/

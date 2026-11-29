@@ -1,0 +1,65 @@
+name: Pages
+
+# The site (docs/) plus releases.json: Selo's releases and the catalog
+# picks' as GitHub's API gives them (trimmed), fetched here with the
+# repository's token so devices never call the API (60 requests an hour
+# per address without one). Runs on pushes to docs/, after each release
+# (release.yml starts it), every six hours, and by hand.
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: releases.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site
+          cp -R docs/. site/
+          trim='[.[] | {tag_name, name, prerelease, draft, body: ((.body // "")[0:1500]),
+                       assets: [.assets[] | {name, browser_download_url, size, digest, updated_at}]}]'
+          gh api "repos/fortmea/Selo/releases?per_page=30" | jq "$trim" > selo.json
+          echo '{}' > picks.json
+          for repo in SideStore/SideStore LiveContainer/LiveContainer altstoreio/AltStore; do
+            gh api "repos/$repo/releases?per_page=30" | jq "$trim" > one.json
+            jq --arg repo "$repo" --slurpfile r one.json '. + {($repo): $r[0]}' picks.json > next.json
+            mv next.json picks.json
+          done
+          jq -n --slurpfile selo selo.json --slurpfile picks picks.json '
+            ([$selo[0][] | select(.draft | not) | select(any(.assets[]; .name == "selo-install.wasm"))]) as $r
+            | {generated: (now | todate),
+               installer: ((([$r[] | select(.prerelease | not)][0]) // $r[0]) // {assets: []}
+                           | [.assets[] | select(.name == "selo-install.wasm") | .browser_download_url][0]),
+               selo: $selo[0], picks: $picks[0]}' > site/releases.json
+          jq -r '"installer: \(.installer)  selo releases: \(.selo | length)  picks: \(.picks | keys | join(", "))"' site/releases.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -9,7 +9,10 @@ use serde_json::Value;
 
 use crate::http;
 
-const RELEASES: &str = "https://api.github.com/repos/fortmea/Selo/releases?per_page=30";
+/// Selo's releases and the catalog picks', published with the site by
+/// .github/workflows/pages.yml: GitHub's API allows an address 60 requests
+/// an hour without a token, and devices behind one address ran out.
+const MANIFEST: &str = "https://fortmea.github.io/Selo/releases.json";
 const PACKAGE: &str = "Selo.ipa";
 
 /// A release's version ("0.1.0-alpha.6", from the tag "v0.1.0-alpha.6"),
@@ -118,11 +121,37 @@ fn format_version(v: &Version) -> String {
     if v.pre.is_empty() { core.join(".") } else { format!("{}-{}", core.join("."), v.pre.join(".")) }
 }
 
-/// GitHub's list of Selo's releases, newest first.
+/// releases.json, when the site answers.
+pub async fn manifest() -> Option<Value> {
+    let answer = http::client().get(MANIFEST).send().await.and_then(|r| r.error_for_status());
+    match answer {
+        Ok(r) => r.json::<Value>().await.ok().filter(|v| v["selo"].is_array()),
+        Err(e) => {
+            crate::logf!("release: releases.json: {e}");
+            None
+        }
+    }
+}
+
+/// The releases of `repo` (GitHub's shape, newest first): from
+/// releases.json when it has them, else from GitHub's API.
+pub async fn of(repo: &str, manifest: Option<&Value>) -> Result<Value, String> {
+    let listed = manifest.map(|m| if repo == "fortmea/Selo" { &m["selo"] } else { &m["picks"][repo] });
+    if let Some(list) = listed.filter(|l| l.is_array()) {
+        return Ok(list.clone());
+    }
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=30");
+    let resp = http::client().get(&url).header("Accept", "application/vnd.github+json").send().await
+        .map_err(|e| format!("GitHub did not answer: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("GitHub answered HTTP {} (it allows 60 requests an hour; try again later).", resp.status()));
+    }
+    resp.json().await.map_err(|e| format!("GitHub's answer was unreadable: {e}"))
+}
+
+/// Selo's releases, newest first.
 pub async fn list() -> Result<Value, String> {
-    http::client().get(RELEASES).header("Accept", "application/vnd.github+json")
-        .send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("GitHub did not answer: {e}"))?
-        .json().await.map_err(|e| format!("GitHub's answer was unreadable: {e}"))
+    of("fortmea/Selo", manifest().await.as_ref()).await
 }
 
 /// Downloads `url` into `path`.
@@ -170,6 +199,16 @@ mod tests {
             {"tag_name": "v0.1.0-alpha.6", "prerelease": true, "draft": false, "assets": [asset("0.1.0-alpha.6")]},
             {"tag_name": "v0.0.9", "prerelease": false, "draft": false, "assets": [{"name": "other.zip"}]},
         ])
+    }
+
+    /// releases.json answers for Selo and for each pick, with no request.
+    #[test]
+    fn the_manifest_answers_first() {
+        let manifest = json!({"selo": releases(), "picks": {"LiveContainer/LiveContainer": [{"tag_name": "nightly"}]}});
+        let selo = crate::rt::block_on(of("fortmea/Selo", Some(&manifest))).unwrap();
+        assert_eq!(install_url(&selo).as_deref(), Some("https://x/0.1.0/Selo.ipa"));
+        let lc = crate::rt::block_on(of("LiveContainer/LiveContainer", Some(&manifest))).unwrap();
+        assert_eq!(lc[0]["tag_name"], "nightly");
     }
 
     #[test]

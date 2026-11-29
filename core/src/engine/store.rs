@@ -318,16 +318,18 @@ fn stable_tag(tag: &str) -> bool {
 /// developers mark it unusable, no stable is offered (we do not fall back to an
 /// older one). Nightly: the release tagged "nightly" (rolling; its asset date
 /// is the version shown).
-async fn picks(http: &http::Client) -> Vec<App> {
+/// From Selo's releases.json (GitHub's API only when the site does not
+/// answer: it allows an address 60 requests an hour).
+async fn picks() -> Vec<App> {
     let mut out = Vec::new();
+    let manifest = crate::release::manifest().await;
     let mut cache: BTreeMap<&str, Vec<Json>> = BTreeMap::new();
     for pick in PICKS {
         if !cache.contains_key(pick.repo) {
-            let url = format!("https://api.github.com/repos/{}/releases?per_page=30", pick.repo);
-            let list = match get(http, &url, "application/vnd.github+json").await {
-                Ok(r) if r.status().is_success() => r.json::<Vec<Json>>().await.unwrap_or_default(),
-                Ok(r) => { logf!("store: {url}: HTTP {}", r.status()); Vec::new() }
-                Err(e) => { logf!("store: {url}: {e}"); Vec::new() }
+            let list = match crate::release::of(pick.repo, manifest.as_ref()).await {
+                Ok(Json::Array(list)) => list,
+                Ok(_) => Vec::new(),
+                Err(e) => { logf!("store: {}: {e}", pick.repo); Vec::new() }
             };
             cache.insert(pick.repo, list);
         }
@@ -389,7 +391,7 @@ async fn refresh() -> (Vec<App>, Vec<Source>) {
             (s, doc)
         }
     });
-    let (picked, results) = tokio::join!(picks(&http), futures_util::future::join_all(fetches));
+    let (picked, results) = tokio::join!(picks(), futures_util::future::join_all(fetches));
     let cached = cached_catalog();
     let mut merged: BTreeMap<String, App> = BTreeMap::new();
     for app in picked {
