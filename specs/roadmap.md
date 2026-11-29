@@ -26,6 +26,24 @@ host tests pass · `device` confirmed on a device by the owner
 | 011 | [Project website](011-website/spec.md): fortmea.github.io/Selo, install steps, FAQ | 002 | built | — |
 | 012 | [Selo updates itself](012-self-update/spec.md): newer release signed and installed from inside Selo; rootshell only for a rescue | 006 | built | [batch 2](004-apple-account/quickstart.md) |
 
+## Proposed (from the review, 2026-11-29; not started, owner to pick)
+
+| # | Feature | Why |
+|---|---------|-----|
+| 013 | Licence for Selo (owner's choice; MIT suggested, as BariStore) | The site says open source and there is no LICENSE |
+| 014 | CI on every push and pull request (tests, builds, no release) | Tests only run on tags today |
+| 015 | "Refresh All" as an App Intent (Shortcuts automation, e.g. when charging) | No extension, no App ID; refresh without remembering |
+| 016 | Background refresh (BGAppRefreshTask) when LocalDevVPN is connected; notification as fallback | Fewer expired apps |
+| 017 | `selo://` links: add a source, install an IPA from a link, JIT for an app | One tap from a website or another app |
+| 018 | Install into LiveContainer (catalog apps and IPAs) | No App ID, beyond the 3-app limit |
+| 019 | Increased Memory Limit per app (BariStore has the code) | Emulators |
+| 020 | Storage: cache size and Clear cache in Settings | IPAs are kept and never pruned |
+| 021 | Cancel a running task; tasks that do not block quiet checks | Long installs block the device check and catalog |
+| 022 | Export the pairing file (share sheet) | Other tools, another device |
+| 023 | Catalog: screenshots, categories, release notes | The data is there already |
+| 024 | Install queue (several IPAs at once) | Convenience |
+| 025 | Standalone pairing through the system's Bonjour (AGENTS unknown 4) | A lost pairing without rootshell |
+
 ## Order and rules
 
 - Every install (the installer, 005, 007, 010) MAY use an App ID the team has instead of a new
@@ -54,3 +72,5 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: owner's JIT test (LiveContainer) failed with "mkdir custom mount path: /System/Developer [17: File exists]": an image mounted by another tool now counts as installed (alpha.9).
 - 2026-11-29: app icon; review fixes (dialogs bound to state, TLS handler leak, failed installs' IPAs and exported keys removed, Selo's record follows a reinstall, tasks keep the screen on and ask for background time) (alpha.10).
 - 2026-11-29: LiveContainer JIT (owner: its apps still asked for JIT): served while it runs, Selo kept alive by silent audio (alpha.11).
+- 2026-11-29: review (alpha.10): icon added; fixed dialogs bound to constants, a TLS handler retain cycle, IPAs of failed installs left behind, exported/imported .p12 left in tmp, a shared IPA deleted with one app, Selo's record not following a reinstall, tasks dying with the screen locked. Proposed 013–025 above.
+- 2026-11-29: LiveContainer JIT, second try (alpha.12): LiveContainer restarts itself to run one of its apps, so the process Selo launched and attached to ends; Selo now attaches to the LiveContainer already running and waiting (CoreDevice listprocesses, matched by bundle path).

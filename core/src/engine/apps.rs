@@ -1051,8 +1051,12 @@ pub async fn jit(bundle_id: &str) -> Result<Json, String> {
     } else {
         session
     };
+    let app_path = services::installed_apps(&session).await?.iter()
+        .find(|d| d.get("CFBundleIdentifier").and_then(Value::as_string) == Some(bundle_id))
+        .and_then(|d| d.get("Path")).and_then(Value::as_string).map(str::to_string)
+        .ok_or("This app is not on the device.")?;
     let serving = |on: bool| super::keep_alive(on);
-    crate::device::jit::enable(&session, bundle_id, &name, takes_certificate(&kind), &status, &serving).await
+    crate::device::jit::enable(&session, bundle_id, &app_path, &name, takes_certificate(&kind), &status, &serving).await
         .map(Json::String)
 }
 

@@ -280,16 +280,36 @@ pub async fn ensure_ddi(session: &Session, progress: &dyn Fn(String)) -> Result<
 
 // ------------------------------------------------------------- app service
 
-/// Launches `bundle_id` stopped; returns its pid.
-/// Launches the app, stopped at its first instruction when `stopped` (apps
-/// served through brk must not run before the debugger is there).
-async fn launch(session: &Session, bundle_id: &str, stopped: bool) -> Result<u64, String> {
+/// One CoreDevice request to the app service (`feature`), its output.
+async fn core_device(session: &Session, feature: &str, input: Xpc) -> Result<Dictionary, String> {
     let mut x = RemoteXpc::connect(session.connect(&[APP_SERVICE]).await?).await?;
     let version = d(vec![
         ("originalComponentsCount", Xpc::Int(2)),
         ("components", Xpc::Array(vec![Xpc::Uint(629), Xpc::Uint(3)])),
         ("stringValue", Xpc::String("629.3".into())),
     ]);
+    let request = d(vec![
+        ("CoreDevice.CoreDeviceDDIProtocolVersion", Xpc::Int(0)),
+        ("CoreDevice.action", d(vec![])),
+        ("CoreDevice.coreDeviceVersion", version),
+        ("CoreDevice.deviceIdentifier", Xpc::String(uuid::Uuid::new_v4().to_string())),
+        ("CoreDevice.featureIdentifier", Xpc::String(feature.into())),
+        ("CoreDevice.input", input),
+        ("CoreDevice.invocationIdentifier", Xpc::String(uuid::Uuid::new_v4().to_string())),
+    ]);
+    x.send(&request, true).await?;
+    let reply = crate::rt::time::timeout(Duration::from_secs(60), x.recv()).await
+        .map_err(|_| "the device did not answer".to_string())??.to_plist();
+    let mut reply = reply.into_dictionary().ok_or("the device's answer is not a dictionary")?;
+    match reply.remove("CoreDevice.output").and_then(Value::into_dictionary) {
+        Some(output) => Ok(output),
+        None => Err(format!("the device refused ({:?})", reply.get("CoreDevice.error"))),
+    }
+}
+
+/// Launches the app, stopped at its first instruction when `stopped` (apps
+/// served through brk must not run before the debugger is there); its pid.
+async fn launch(session: &Session, bundle_id: &str, stopped: bool) -> Result<u64, String> {
     let mut empty_plist = Vec::new();
     plist::to_writer_xml(&mut empty_plist, &Value::Dictionary(Dictionary::new())).map_err(|e| e.to_string())?;
     let input = d(vec![
@@ -305,24 +325,29 @@ async fn launch(session: &Session, bundle_id: &str, stopped: bool) -> Result<u64
         ])),
         ("standardIOIdentifiers", d(vec![])),
     ]);
-    let request = d(vec![
-        ("CoreDevice.CoreDeviceDDIProtocolVersion", Xpc::Int(0)),
-        ("CoreDevice.action", d(vec![])),
-        ("CoreDevice.coreDeviceVersion", version),
-        ("CoreDevice.deviceIdentifier", Xpc::String(uuid::Uuid::new_v4().to_string())),
-        ("CoreDevice.featureIdentifier", Xpc::String("com.apple.coredevice.feature.launchapplication".into())),
-        ("CoreDevice.input", input),
-        ("CoreDevice.invocationIdentifier", Xpc::String(uuid::Uuid::new_v4().to_string())),
-    ]);
-    x.send(&request, true).await?;
-    let reply = crate::rt::time::timeout(Duration::from_secs(60), x.recv()).await
-        .map_err(|_| "the device did not answer the launch".to_string())??.to_plist();
-    let reply = reply.into_dictionary().ok_or("the launch answer is not a dictionary")?;
-    let Some(output) = reply.get("CoreDevice.output").and_then(Value::as_dictionary) else {
-        return Err(format!("the device did not launch the app: {:?}", reply.get("CoreDevice.error")));
-    };
+    let output = core_device(session, "com.apple.coredevice.feature.launchapplication", input).await?;
     output.get("processToken").and_then(Value::as_dictionary).and_then(|t| t.get("processIdentifier"))
         .and_then(Value::as_unsigned_integer).ok_or_else(|| "the launch answer has no process id".into())
+}
+
+/// The pid of the app at `app_path` (its bundle, as installation_proxy
+/// gives it) when it is running: the newest of its processes.
+async fn running_pid(session: &Session, app_path: &str) -> Result<Option<u64>, String> {
+    let output = core_device(session, "com.apple.coredevice.feature.listprocesses", d(vec![])).await?;
+    let tokens = output.get("processTokens").and_then(Value::as_array).cloned().unwrap_or_default();
+    let pid = pid_at(&tokens, app_path);
+    if pid.is_none() {
+        logf!("jit: {app_path} not among {} processes (answer keys {:?})", tokens.len(), output.keys().collect::<Vec<_>>());
+    }
+    Ok(pid)
+}
+
+fn pid_at(tokens: &[Value], app_path: &str) -> Option<u64> {
+    let bundle = format!("{}/", app_path.trim_end_matches('/').trim_start_matches("/private"));
+    tokens.iter().filter_map(Value::as_dictionary).filter(|t| {
+        t.get("executableURL").and_then(Value::as_dictionary).and_then(|u| u.get("relative"))
+            .and_then(Value::as_string).is_some_and(|url| url.contains(&bundle))
+    }).filter_map(|t| t.get("processIdentifier").and_then(Value::as_unsigned_integer)).max()
 }
 
 // ------------------------------------------------------------- debugserver
@@ -501,18 +526,30 @@ async fn serve(gdb: &mut Gdb, script: Script) -> Result<(), String> {
 
 /// Enables JIT for `bundle_id` (`name` is its display name) and starts it.
 /// `stay`: keep the debugger attached and serve requests whatever the app's
-/// name (LiveContainer: the apps it runs ask for JIT while it runs).
+/// name, attached to the app already running (LiveContainer: it restarts
+/// itself to run one of its apps, and waits for a debugger in the new
+/// process: the user starts the app there first). `app_path`: its bundle.
 /// `serving` is told when serving starts and ends (the app keeps itself
 /// running meanwhile).
-pub async fn enable(session: &Session, bundle_id: &str, name: &str, stay: bool, progress: &dyn Fn(String),
-                    serving: &dyn Fn(bool)) -> Result<String, String>
+pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &str, stay: bool,
+                    progress: &dyn Fn(String), serving: &dyn Fn(bool)) -> Result<String, String>
 {
     let script = if stay { Script::Universal } else { script_for(name) };
-    progress(format!("Starting {name}"));
-    // An app that is only attached and detached starts running: one started
-    // stopped stayed frozen after the detach (owner: JITProbe hung).
-    let pid = launch(session, bundle_id, script != Script::Detach).await?;
-    logf!("jit: {bundle_id} launched as pid {pid}");
+    let pid = if stay {
+        progress(format!("Looking for {name} running"));
+        let pid = running_pid(session, app_path).await?.ok_or_else(|| format!(
+            "{name} is not running. Open it, start the app that needs JIT, and when {name} asks to enable JIT, \
+             come back to Selo and tap Enable JIT."))?;
+        logf!("jit: {bundle_id} is running as pid {pid}");
+        pid
+    } else {
+        progress(format!("Starting {name}"));
+        // An app that is only attached and detached starts running: one
+        // started stopped stayed frozen after the detach (JITProbe hung).
+        let pid = launch(session, bundle_id, script != Script::Detach).await?;
+        logf!("jit: {bundle_id} launched as pid {pid}");
+        pid
+    };
     progress("Attaching the debugger".into());
     let mut gdb = Gdb { conn: session.connect(&[DEBUG_PROXY]).await?, ack: true };
     let step = Duration::from_secs(20);
@@ -527,7 +564,7 @@ pub async fn enable(session: &Session, bundle_id: &str, name: &str, stay: bool, 
         return Err(format!("debugserver could not attach ({attach})."));
     }
     if script != Script::Detach {
-        progress(format!("{name} is running with JIT. Keep Selo open in the background until you close {name}."));
+        progress(format!("JIT is on for {name}. Switch back to it; leave Selo in the background (do not close it) until you are done."));
         serving(true);
         let served = serve(&mut gdb, script).await;
         serving(false);
@@ -566,6 +603,24 @@ mod tests {
         assert_eq!(register(stop, "20"), Some(0x1234_5678_9abc_def0));
         assert_eq!(thread_of(stop), Some("1a2b"));
         assert_eq!(le_hex(0x1234), "3412000000000000");
+    }
+
+    #[test]
+    fn running_app_is_found_by_its_bundle() {
+        let token = |pid: u64, url: &str| {
+            let mut u = Dictionary::new();
+            u.insert("relative".into(), Value::String(url.into()));
+            let mut t = Dictionary::new();
+            t.insert("processIdentifier".into(), Value::Integer(pid.into()));
+            t.insert("executableURL".into(), Value::Dictionary(u));
+            Value::Dictionary(t)
+        };
+        let tokens = [token(10, "file:///private/var/containers/Bundle/Application/A/LiveContainer.app/LiveContainer"),
+                      token(12, "file:///private/var/containers/Bundle/Application/A/LiveContainer.app/LiveContainer"),
+                      token(11, "file:///private/var/containers/Bundle/Application/B/Other.app/Other")];
+        assert_eq!(pid_at(&tokens, "/private/var/containers/Bundle/Application/A/LiveContainer.app"), Some(12));
+        assert_eq!(pid_at(&tokens, "/var/containers/Bundle/Application/A/LiveContainer.app/"), Some(12));
+        assert_eq!(pid_at(&tokens, "/private/var/containers/Bundle/Application/C/X.app"), None);
     }
 
     #[test]

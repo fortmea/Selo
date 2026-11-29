@@ -151,7 +151,11 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
 - 2026-11-29: LiveContainer with JIT: attach and detach is not enough; its
   apps showed "use your favorite way to enable JIT for the current
   container". Selo now stays attached and serves until LiveContainer
-  closes, kept running behind it by silent audio (alpha.11, to confirm).
+  closes, kept running behind it by silent audio (alpha.11). Still the
+  same message: LiveContainer restarts itself to run one of its apps, so a
+  process launched by Selo is gone by then. Selo attaches to the running
+  LiveContainer instead (alpha.12, to confirm): the user starts the app in
+  LiveContainer, then taps Enable JIT in Selo while it waits.
 
 ## Facts carried over from BariStore (device-proven unless marked)
 

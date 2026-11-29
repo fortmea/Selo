@@ -17,7 +17,12 @@ release over the old one).
 6. Settings › App IDs: count left and which are on this device.
 7. Self-update (012): when a newer release is out, Apps shows "Update Selo to …": tap it; Selo
    closes; open it again and check Settings › This app › Version. Nothing asked in rootshell.
-8. Optional: an emulator from Sources, then its menu › Enable JIT (asks before downloading
+8. JIT with LiveContainer (installed through Selo): in LiveContainer, long-press the app that
+   needs JIT › Settings › Launch with JIT on; tap the app: LiveContainer asks to enable JIT and
+   waits. Switch to Selo › Apps › LiveContainer (long-press) › Enable JIT. When the task says
+   "JIT is on", switch back to LiveContainer (do not close Selo): the app opens. Check: an
+   emulator runs at full speed, or JITProbe (Whetstone) reports JIT available.
+9. Optional: an emulator from Sources, then its menu › Enable JIT (asks before downloading
    the disk image).
 
 Report: how far each step got and the sentence shown when something failed (a screenshot of
