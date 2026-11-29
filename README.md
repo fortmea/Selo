@@ -20,7 +20,7 @@ and [docs/sources.md](docs/sources.md) for the projects it builds on.
 
 Once: iOS/iPadOS 27; [rootshell](https://apps.apple.com/app/id6755794662) and
 [LocalDevVPN](https://apps.apple.com/app/id6755608044) from the App Store;
-Settings › Privacy & Security › Developer Mode **on**; on Wi-Fi, LocalDevVPN
+on Wi-Fi, LocalDevVPN
 **Connect**; rootshell › Settings › General: Location Diary Mode and Terminal
 Notifications **on**; Location Services › rootshell: **While Using the App**.
 
@@ -29,6 +29,10 @@ Paste this line into rootshell and follow it:
 ```sh
 sh -c "$(curl -fsSL https://fortmea.github.io/Selo/install.sh)"
 ```
+
+Developer Mode: if Settings › Privacy & Security does not list it yet (a
+device that never had it), it appears once the line offers the pairing.
+Turn it on there; the device restarts; confirm, and paste the line again.
 
 It pairs with your device, signs in with your Apple ID (your password goes
 to Apple only and is never kept), signs Selo with your own certificate and

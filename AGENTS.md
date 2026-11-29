@@ -183,6 +183,11 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   running JIT session (alpha.15, to confirm). Sources: livecontainer.github.io/docs/guides/jit-support,
   github.com/StikDebug/StikJIT/blob/main/INTEGRATION.md.
 
+- 2026-11-29: a new device (Developer Mode never on) does not list
+  Developer Mode before something offers a pairing: the install line's
+  announcement makes it appear (BariStore's fact); turning it on restarts
+  the device, so the line runs twice. Docs and the installer's lines say so.
+
 ## Facts carried over from BariStore (device-proven unless marked)
 
 Read BariStore's AGENTS.md for the full record; these are the ones Selo

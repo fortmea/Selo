@@ -10,14 +10,15 @@ cargo build --release --target wasm32-wasip1       # zero warnings
 
 ## Device batch 1 (owner) — confirms 001 and 002
 
-Before (once): iOS/iPadOS 27; rootshell and LocalDevVPN from the App Store; Settings › Privacy
-& Security › Developer Mode **on**; on Wi-Fi, LocalDevVPN **Connect**; rootshell › Settings ›
+Before (once): iOS/iPadOS 27; rootshell and LocalDevVPN from the App Store; on Wi-Fi, LocalDevVPN **Connect**; rootshell › Settings ›
 General: Location Diary Mode **on**, Terminal Notifications **on**; allow Local Network when
 rootshell asks.
 
 1. In rootshell paste and press Return:
    `sh -c "$(curl -fsSL https://fortmea.github.io/Selo/install.sh)"`
-2. Follow the lines: tap **Pair with Selo** at the bottom of Developer Mode, type the code;
+2. Follow the lines: tap **Pair with Selo** at the bottom of Developer Mode, type the code (a
+   device that never had Developer Mode lists it only now: turn it on, it restarts, paste the line
+   again);
    back in rootshell type your Apple ID email, password, then the verification code.
 3. When it says **Selo is installed**, trust your Apple ID in Settings › General › VPN & Device
    Management, then open Selo.
