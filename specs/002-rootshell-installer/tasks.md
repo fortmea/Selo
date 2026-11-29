@@ -46,6 +46,8 @@ description: "Tasks for the rootshell installer"
 - [X] T015 [US1] In `core/src/main.rs` `apple()`: with a saved session, ask "Sign Selo with:" the saved email or "Another Apple ID"; the other sign-in overwrites the session only when it works (FR-004)
 - [X] T016 [US1] In `core/src/install.rs`: out of free App IDs → list them (end date, on this device), offer the spare ones (no app on the device under them, soonest ending first), save the pick in `~/.selo/selo-id`; `selo_id` prefers Selo's own App ID, then the saved one while listed; tests `free_team_app_id_limit`, `selo_keeps_its_identifier` (FR-005)
 
+- [X] T017 [US1] `choose_app_id`: offer the spare App IDs on every new install, not only out of room; a new App ID stays the first choice (owner, 2026-11-29; roadmap rule)
+
 ## Dependencies
 
 Setup → Foundational → US1 (T006 ∥ T007 → T008 → T009, T010) → US2 → US3 → Polish.

@@ -14,7 +14,7 @@ host tests pass · `device` confirmed on a device by the owner
 | # | Feature | Depends on | Stage | Device batch |
 |---|---------|-----------|-------|--------------|
 | 001 | [Minimal Selo app](001-minimal-selo-app/spec.md): delivery check screen, unsigned `Selo.ipa` releases | — | built | [batch 1](002-rootshell-installer/quickstart.md) |
-| 002 | [rootshell installer](002-rootshell-installer/spec.md): one line pairs, signs in, signs and installs Selo, delivers pairing file and certificate | 001 | built | [batch 1](002-rootshell-installer/quickstart.md) |
+| 002 | [rootshell installer](002-rootshell-installer/spec.md): one line pairs, signs in, signs and installs Selo, delivers pairing file and certificate | 001 | device | [batch 1](002-rootshell-installer/quickstart.md) |
 | 003 | [Device connection in the app](003-device-connection/spec.md): Rust core as a static library, tunnel over LocalDevVPN with the delivered pairing file | 002 | built | [batch 1](002-rootshell-installer/quickstart.md) |
 | 004 | Apple account in the app: sign in, second factor, team, the delivered certificate reused | 003 | — | |
 | 005 | Install IPAs: Files, share sheet, link; sign and install | 004 | — | |
@@ -25,6 +25,10 @@ host tests pass · `device` confirmed on a device by the owner
 | 010 | Companion apps: LiveContainer install and certificate, pairing file for SideStore, AltStore, StikDebug | 005 | — | |
 
 ## Order and rules
+
+- Every install (the installer, 005, 007, 010) MAY use the App ID of an app not on the device
+  instead of a new one: the user is shown the team's App IDs and picks; a new App ID stays the
+  default (owner, 2026-11-29).
 
 - Features are built in number order; a feature starts only when what it depends on is `built`.
 - The installer (002) comes first because nothing reaches a device without it; its device batch
@@ -40,3 +44,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: 003 built: `core` is a library + the installer; the app links it (C ABI `selo_device_status`) and shows a Device section; 61 Rust and 28 app tests.
 - 2026-11-29: v0.1.0-alpha.4: BariStore 1.2.1–1.2.3 pairing/runtime fixes ported (rootshell needs Location "While Using the App" to keep running in Settings).
 - 2026-11-29: first device run reached the App ID step and stopped (10 of 10 in use). Installer now offers another Apple ID and, out of App IDs, lists them and offers one no app on the device uses.
+- 2026-11-29: owner installed Selo with the installer (alpha.5): 002 on device. Every install may now take another app's App ID (rule above).

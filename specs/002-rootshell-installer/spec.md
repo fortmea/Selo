@@ -111,10 +111,10 @@ the next one frees up.
   only when the other sign-in works.
 - **FR-005**: The installer MUST register the device, get or create the development certificate,
   use the App ID `io.github.fortmea.Selo.<TEAM>` (creating it only when missing), and get its
-  profile. When a free team has no App ID left, it MUST list the team's App IDs with their end
-  dates and which are on the device, and offer to sign Selo with one no app on the device is
-  installed under (remembered for later runs while Apple lists it); else it stops naming the
-  next date one frees up.
+  profile. When Selo's App ID is not made yet and the team has App IDs no app on the device is
+  installed under, it MUST list the team's App IDs (end date, on this device) and let the user
+  pick a new App ID or one of those (remembered for later runs while Apple lists it); a free team
+  with none left gets only those, or stops naming the next date one frees up.
 - **FR-006**: The installer MUST download the unsigned `Selo.ipa` from Selo's latest release (or
   newest prerelease), sign it with the user's certificate and the profile, and install it.
 - **FR-007**: After installing, the installer MUST write into Selo's Documents `Pairing.plist`,

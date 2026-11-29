@@ -121,31 +121,48 @@ fn no_room(ids: &[AppId]) -> String {
 }
 
 /// The team's App IDs no app on the device is installed under, soonest
-/// ending first: Selo can be signed with one of them and replaces nothing.
+/// ending first: an app signed with one of them replaces nothing.
 fn spare(ids: &[AppId], on_device: &[String]) -> Vec<AppId> {
     let mut spare: Vec<AppId> = ids.iter().filter(|a| !on_device.contains(&a.identifier)).cloned().collect();
     spare.sort_by_key(|a| a.expires);
     spare
 }
 
-/// A free team holds 10 App IDs, each for 7 days after it was made. When
-/// they are all in use, lists them and offers one no app on the device
-/// uses.
-fn take_over(ids: &[AppId], on_device: &[String]) -> Result<AppId, String> {
-    ui::text(&no_room(ids));
+/// Which App ID Selo gets when its own is not made yet: a new one while
+/// the team has room, or, when the user picks it (or a free team has none
+/// left), the App ID of an app not on this device. `None` means make one.
+fn choose_app_id(ids: &[AppId], on_device: &[String], free: bool) -> Result<Option<AppId>, String> {
+    let room = !free || ids.len() < FREE_APP_IDS;
+    let spare = spare(ids, on_device);
+    if room && spare.is_empty() {
+        return Ok(None);
+    }
+    if !room {
+        ui::text(&no_room(ids));
+    }
     ui::text("Your App IDs:");
     for a in ids {
         let here = if on_device.contains(&a.identifier) { ", on this device" } else { "" };
         ui::text(&format!("- {} (until {}{here})", a.identifier, date(a.expires)));
     }
-    let spare = spare(ids, on_device);
     if spare.is_empty() {
         return Err("Each App ID belongs to an app on this device: delete one of those apps, or wait for the date above.".into());
     }
     let mut labels: Vec<String> = spare.iter().map(|a| a.identifier.clone()).collect();
-    labels.push("None: stop here".into());
-    let pick = ui::choose("Sign Selo with the App ID of an app not on this device:", &labels).ok_or("Cancelled.")?;
-    spare.get(pick).cloned().ok_or_else(|| no_room(ids))
+    labels.insert(0, if !room {
+        "None: stop here".into()
+    } else if free {
+        format!("A new App ID ({} of {FREE_APP_IDS} left)", FREE_APP_IDS - ids.len())
+    } else {
+        "A new App ID".into()
+    });
+    let pick = ui::choose("Sign Selo with a new App ID, or one of an app not on this device:", &labels)
+        .ok_or("Cancelled.")?;
+    match pick {
+        0 if room => Ok(None),
+        0 => Err(no_room(ids)),
+        i => Ok(Some(spare[i - 1].clone())),
+    }
 }
 
 /// Apple's intermediate and root certificates, to put the chain into the
@@ -213,17 +230,19 @@ pub async fn install_selo(job: &Job<'_>, package: &Path, progress: &dyn Fn(&str,
     let id = selo_id(&app_ids, team, &std::fs::read_to_string(state::path("selo-id")).unwrap_or_default());
     let app_id = match app_ids.iter().find(|a| a.identifier == id) {
         Some(a) => a.clone(),
-        None if !job.team.free || app_ids.len() < FREE_APP_IDS => {
-            let added = portal.add_app_id(team, &id, "Selo").await.map_err(|e| e.to_string())?;
-            logf!("install: new App ID {}", added.identifier);
-            added
-        }
-        None => {
-            let taken = take_over(&app_ids, &on_device)?;
-            state::write_private(&state::path("selo-id"), taken.identifier.as_bytes()).map_err(|e| e.to_string())?;
-            logf!("install: Selo takes over App ID {}", taken.identifier);
-            taken
-        }
+        None => match choose_app_id(&app_ids, &on_device, job.team.free)? {
+            None => {
+                let added = portal.add_app_id(team, &id, "Selo").await.map_err(|e| e.to_string())?;
+                logf!("install: new App ID {}", added.identifier);
+                added
+            }
+            Some(taken) => {
+                state::write_private(&state::path("selo-id"), taken.identifier.as_bytes())
+                    .map_err(|e| e.to_string())?;
+                logf!("install: Selo takes over App ID {}", taken.identifier);
+                taken
+            }
+        },
     };
     let id = app_id.identifier.clone();
     let first = !on_device.contains(&id);
