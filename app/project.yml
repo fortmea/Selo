@@ -1,0 +1,48 @@
+name: Selo
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+targets:
+  Selo:
+    type: application
+    platform: iOS
+    sources: [Selo]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.fortmea.Selo
+        PRODUCT_NAME: Selo
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        INFOPLIST_FILE: Selo/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  SeloTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SeloTests
+        excludes: ["Fixtures", "Fixtures/**"]
+      - path: SeloTests/Fixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Selo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.fortmea.SeloTests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Selo:
+    build:
+      targets:
+        Selo: all
+    test:
+      targets: [SeloTests]

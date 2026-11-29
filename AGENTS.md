@@ -24,8 +24,14 @@ computations and installs held the page up ("BariStore is not running")
 while the program still ran. A native app has threads, real sockets, the
 CPU's AES/SHA instructions, direct file access and its own UI.
 
-Status (2026-11-29): nothing built yet. This file records the plan, what
-carries over from BariStore, and what must be checked on a device first.
+Status (2026-11-29): feature 001 (specs/001-minimal-selo-app) built: a
+one-screen app that checks what the installer delivered into its Documents
+(`Pairing.plist`, `Certificate.p12`, `Certificate.password`; contract in
+specs/001-minimal-selo-app/contracts/documents-folder.md) and shows its own
+identifier, team and profile expiry. Host tests pass on the simulator;
+untested on device. The installer (`selo-install.wasm`) is not built yet.
+This file records the plan, what carries over from BariStore, and what must
+be checked on a device first.
 
 ## What a native app loses, and how Selo keeps it
 
@@ -195,8 +201,17 @@ needs from day one.
 - The UI says "device", never "iPhone".
 - Mark everything "untested on device" until the owner confirms it.
 
-## Layout (planned)
+## Layout
 
-`core/` the Rust crate (from BariStore's modules above) · `app/` the Xcode
-project (SwiftUI) · `docs/` sources and design notes ·
-`THIRD_PARTY_NOTICES.md` once code exists.
+`app/` the SwiftUI app: `project.yml` (XcodeGen; run `xcodegen` in `app/`,
+the generated `Selo.xcodeproj` is not committed), `Selo/`, `SeloTests/`
+(Swift Testing, self-signed `test-*` fixtures) · `.github/workflows/
+release.yml` (tag `v*` → tests, unsigned `Selo.ipa` on the release; tags
+with `-` are prereleases) · `specs/` Spec Kit features · `docs/` sources
+and design notes. Planned: `core/` the Rust crate (from BariStore's modules
+above), the installer, `THIRD_PARTY_NOTICES.md` once derived code exists.
+
+- App identifier `io.github.fortmea.Selo`, installed as
+  `io.github.fortmea.Selo.<TEAM>`. Deployment target 26.0 because the
+  installed Xcode is 26.5 (iOS 26.5 SDK); 27 stays the supported minimum;
+  raise the target with Xcode 27. No app icon yet.

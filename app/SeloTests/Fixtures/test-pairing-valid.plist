@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>alt_irk</key>
+	<data>
+	Mx/vAKNtxnLztNR8Kj70Zg==
+	</data>
+	<key>identifier</key>
+	<string>8D47A505-2C1F-4A29-8DC6-0C3DA3FC81E2</string>
+	<key>peer_name</key>
+	<string>Test Device</string>
+	<key>private_key</key>
+	<data>
+	mXehXO+IIbglQ5CudRUEDUHi0UTjt32ZhfZYl7X1HmA=
+	</data>
+	<key>public_key</key>
+	<data>
+	Kk4Z5rkqcFmtklsLBIat68jh2rew7t3bRcgN3U17VDI=
+	</data>
+</dict>
+</plist>

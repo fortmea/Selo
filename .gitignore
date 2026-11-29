@@ -1,0 +1,8 @@
+.DS_Store
+app/Selo.xcodeproj/
+app/build/
+app/Payload/
+*.ipa
+*.mobileprovision
+*.p12
+!app/SeloTests/Fixtures/test-*
