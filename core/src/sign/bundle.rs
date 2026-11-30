@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use super::codesign::{self, Identity, Target};
+use super::macho;
 use sha1::Sha1;
 use sha2::Sha256;
 
@@ -199,6 +200,8 @@ pub struct Peek {
     /// See `extension_counts`.
     pub extensions: usize,
     pub removable: usize,
+    /// What the app's executable is signed with (what it asks for).
+    pub entitlements: Vec<String>,
 }
 
 pub fn peek(path: &std::path::Path) -> Result<Peek, String> {
@@ -216,9 +219,13 @@ pub fn peek(path: &std::path::Path) -> Result<Peek, String> {
     if id.is_empty() {
         return Err("The app has no bundle identifier.".into());
     }
+    let executable = format!("{}{}", name.trim_end_matches("Info.plist"), text("CFBundleExecutable"));
+    let mut exe = Vec::new();
+    let read = zip.by_name(&executable).map(|mut f| f.read_to_end(&mut exe).is_ok()).unwrap_or(false);
+    let entitlements = if read { entitlements(&exe).map(|e| e.keys().cloned().collect()).unwrap_or_default() } else { Vec::new() };
     let name = [text("CFBundleDisplayName"), text("CFBundleName"), text("CFBundleExecutable")]
         .into_iter().find(|s| !s.is_empty()).unwrap_or_default();
-    Ok(Peek { name, id, version: text("CFBundleShortVersionString"), extensions, removable })
+    Ok(Peek { name, id, version: text("CFBundleShortVersionString"), extensions, removable, entitlements })
 }
 
 /// From an IPA's file names: how many bundles besides the app need an App
@@ -357,6 +364,47 @@ impl Ipa {
         self.files.retain(|p, _| !p.starts_with(&plugins) && !p.starts_with(&extensions));
         self.order.retain(|p| !p.starts_with(&plugins) && !p.starts_with(&extensions));
         Ok(before - self.files.len())
+    }
+
+    /// Edits the main app's Info.plist before it is signed (027).
+    pub fn edit_main_info(&mut self, edit: impl FnOnce(&mut Dictionary)) -> Result<(), String> {
+        let main = self.main_app()?;
+        let mut info = main.info.clone();
+        edit(&mut info);
+        self.write_info(&main.dir, &info)
+    }
+
+    /// Puts dylibs into the app's Frameworks/ and makes its executable load
+    /// the tweaks among them (028). What a dylib loads from a jailbreak
+    /// (Substrate, a library of the package) is pointed at the copy in the
+    /// app; anything else from a jailbreak is missing and named.
+    pub fn inject(&mut self, libs: &[(String, Vec<u8>, bool)]) -> Result<(), String> {
+        let main = self.main_app()?;
+        let placed: Vec<String> = libs.iter().map(|(name, _, _)| placed_name(name)).collect();
+        for ((_, data, _), name) in libs.iter().zip(&placed) {
+            let placed_here = |dep: &str| {
+                let wanted = placed_name(dep.rsplit('/').next().unwrap_or(dep));
+                (placed.contains(&wanted) && !dep.starts_with("@executable_path/")).then_some(wanted)
+            };
+            let deps = macho::dylibs(data).map_err(|e| format!("{name}: {e}"))?;
+            if let Some(dep) = deps.iter().find(|d| from_jailbreak(d) && placed_here(d).is_none()) {
+                return Err(format!("{name} needs {dep}, which is not in the app: add that library (or its package) too."));
+            }
+            let rewritten = macho::rewrite_dylibs(data, &|dep| placed_here(dep).map_or_else(Vec::new, |wanted| {
+                vec![format!("@executable_path/Frameworks/{wanted}"), format!("@rpath/{wanted}")]
+            })).map_err(|e| format!("{name}: {e}"))?;
+            self.put(&format!("{}/Frameworks/{name}", main.dir), rewritten, 0o755);
+        }
+        let exe = format!("{}/{}", main.dir, main.executable);
+        let mut data = self.files.get(&exe).map(|e| e.data.clone()).ok_or("the app has no executable")?;
+        for ((_, _, tweak), name) in libs.iter().zip(&placed) {
+            if *tweak {
+                data = macho::add_dylib(&data, &format!("@executable_path/Frameworks/{name}"))?;
+            }
+        }
+        let mode = self.mode(&exe);
+        self.put(&exe, data, mode);
+        Ok(())
     }
 
     pub fn main_app(&self) -> Result<Bundle, String> {
@@ -550,6 +598,24 @@ fn read_entry(zip: &mut zip::ZipArchive<Source>, i: usize) -> Result<(String, En
     Ok((name, Entry::hashed(mode, i, (sha1.finalize().to_vec(), sha256.finalize().to_vec()))))
 }
 
+/// Substrate's implementations (Substrate, libsubstrate, ElleKit) go in
+/// under the one name tweaks are pointed at.
+fn placed_name(name: &str) -> String {
+    let lower = name.to_lowercase();
+    if ["cydiasubstrate", "libsubstrate.dylib", "libellekit.dylib", "ellekit.dylib"].contains(&lower.as_str()) {
+        "CydiaSubstrate.dylib".into()
+    } else {
+        name.to_string()
+    }
+}
+
+/// A library only a jailbroken device has.
+fn from_jailbreak(dep: &str) -> bool {
+    let lower = dep.to_lowercase();
+    ["/var/jb/", "/library/", "/usr/lib/libsubstrate", "/usr/lib/libhooker", "/usr/lib/tweakinject"]
+        .iter().any(|p| lower.starts_with(p)) || lower.contains("cydiasubstrate") || lower.contains("ellekit")
+}
+
 /// The plist inside a .mobileprovision (CMS-wrapped).
 pub fn profile_plist(profile: &[u8]) -> Result<Dictionary, String> {
     let start = profile.windows(5).position(|w| w == b"<?xml").ok_or("profile has no plist")?;
@@ -707,6 +773,18 @@ fn thin_arm64(data: &[u8]) -> Option<&[u8]> {
 }
 
 fn code_directory_of(m: &[u8]) -> Option<&[u8]> {
+    blob_of(m, 0)
+}
+
+/// The entitlements an executable is signed with (027–029: what an app asks
+/// for), from its arm64 slice's signature.
+pub fn entitlements(data: &[u8]) -> Option<Dictionary> {
+    let blob = blob_of(thin_arm64(data)?, 5)?;
+    plist::from_bytes::<Value>(blob.get(8..)?).ok()?.into_dictionary()
+}
+
+/// The blob in slot `slot` of a thin Mach-O's code signature.
+fn blob_of(m: &[u8], slot: u32) -> Option<&[u8]> {
     let le = |o: usize| u32::from_le_bytes(m[o..o + 4].try_into().unwrap());
     let ncmds = le(16) as usize;
     let mut off = 32;
@@ -716,7 +794,7 @@ fn code_directory_of(m: &[u8]) -> Option<&[u8]> {
             let sb = m.get(dataoff..dataoff + size)?;
             let be = |o: usize| u32::from_be_bytes(sb[o..o + 4].try_into().unwrap());
             for i in 0..be(8) as usize {
-                if be(12 + i * 8) == 0 {
+                if be(12 + i * 8) == slot {
                     let at = be(16 + i * 8) as usize;
                     let len = u32::from_be_bytes(sb[at + 4..at + 8].try_into().unwrap()) as usize;
                     return sb.get(at..at + len);
@@ -814,6 +892,12 @@ mod tests {
             info_edits: HashMap::new(),
             add_files: vec![],
         };
+        // A tweak that needs Substrate: refused alone, injected with ElleKit.
+        let substrate = "/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate";
+        let tweak = macho::add_dylib(&macho(0x4000), substrate).unwrap();
+        assert!(ipa.inject(&[("Tweak.dylib".into(), tweak.clone(), true)]).unwrap_err().contains(substrate));
+        ipa.inject(&[("Tweak.dylib".into(), tweak, true), ("libellekit.dylib".into(), macho(0x4000), false)]).unwrap();
+        ipa.edit_main_info(|i| { i.insert("CFBundleDisplayName".into(), Value::String("Mine".into())); }).unwrap();
         let mut steps = Vec::new();
         sign(&mut ipa, &plan, &mut |n, t| steps.push((n, t))).unwrap();
         assert_eq!(steps.last(), Some(&(2, 2)));
@@ -833,6 +917,12 @@ mod tests {
         assert_eq!(mode, 0o755);
         let info: Dictionary = plist::from_bytes(&read("Payload/A.app/Info.plist").0).unwrap();
         assert_eq!(info["CFBundleIdentifier"].as_string(), Some("com.a.T"));
+        assert_eq!(info["CFBundleDisplayName"].as_string(), Some("Mine"));
+        assert!(macho::dylibs(&exe).unwrap().contains(&"@executable_path/Frameworks/Tweak.dylib".to_string()));
+        assert!(!macho::dylibs(&exe).unwrap().iter().any(|d| d.contains("CydiaSubstrate")));
+        assert_eq!(macho::dylibs(&read("Payload/A.app/Frameworks/Tweak.dylib").0).unwrap(),
+                   ["@executable_path/Frameworks/CydiaSubstrate.dylib"]);
+        assert!(blob_at(&read("Payload/A.app/Frameworks/CydiaSubstrate.dylib").0, 0x10000).is_some());
         let resources: Dictionary = plist::from_bytes(&read("Payload/A.app/_CodeSignature/CodeResources").0).unwrap();
         let files2 = resources["files2"].as_dictionary().unwrap();
         let hash = |name: &str| files2[name].as_dictionary().unwrap()["hash2"].as_data().unwrap().to_vec();

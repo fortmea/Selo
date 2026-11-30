@@ -39,6 +39,15 @@ host tests pass · `device` confirmed on a device by the owner
 | 024 | [Install Queue](024-install-queue/spec.md) | — | built | [batch 2](004-apple-account/quickstart.md) |
 | 025 | [Standalone pairing](025-standalone-pairing/spec.md): pair again from Selo with the system's Bonjour (experimental) | 003 | built | [batch 2](004-apple-account/quickstart.md) |
 | 026 | [JIT scripts](026-jit-scripts/spec.md): LiveContainer's JIT link and scripts (iOS 26+/27) | 009 | built | [batch 2](004-apple-account/quickstart.md) |
+| 027 | [Signing options](027-signing-options/spec.md): name, identifier, version, any device | 005 | built | [batch 3](027-signing-options/quickstart.md) |
+| 028 | [Tweak injection](028-tweaks/spec.md): .dylib and .deb into the app | 027 | built | [batch 3](027-signing-options/quickstart.md) |
+| 029 | [Entitlements](029-entitlements/spec.md): what the app asks for, left out on request | 027 | built | [batch 3](027-signing-options/quickstart.md) |
+| 030 | [App data backup](030-data-backup/spec.md): house_arrest to a zip and back | 003 | built | [batch 3](027-signing-options/quickstart.md) |
+| 031 | [Crash logs and device log](031-device-logs/spec.md) | 003 | built | [batch 3](027-signing-options/quickstart.md) |
+| 032 | [All apps on the device](032-device-apps/spec.md): delete, back up, keep refreshed | 006 | built | [batch 3](027-signing-options/quickstart.md) |
+| 033 | [Several Apple IDs](033-several-apple-ids/spec.md): switch; each app refreshed with its own | 006 | built | [batch 3](027-signing-options/quickstart.md) |
+| 034 | [Make a source](034-make-source/spec.md): AltSource from kept IPAs | 007 | built | [batch 3](027-signing-options/quickstart.md) |
+| 035 | [Portuguese (Brazil)](035-portuguese/spec.md): the app's screens | — | built | [batch 3](027-signing-options/quickstart.md) |
 
 ## Order and rules
 
@@ -76,3 +85,4 @@ host tests pass · `device` confirmed on a device by the owner
 - 2026-11-29: 025 built as an experiment (owner: do the suggestions now): Pair Again in Settings, announced with the system's Bonjour (alpha.16).
 - 2026-11-29: owner, new device: Developer Mode not listed. It appears once the installer offers the pairing; docs had it as a prerequisite. Installer hint and docs fixed (alpha.17).
 - 2026-11-29: GitHub API rate limit hit in tests: releases.json published with the site (Pages from a workflow), read by install.sh, the installer, self-update and the catalog picks (alpha.18).
+- 2026-11-30: JIT review (owner: "parece ter quebrado"): since alpha.15 a newer JIT request (LiveContainer asks twice) cancelled the running session by dropping the debugger's connection, which can end the app; a cancelled session now interrupts the app and detaches first. 027–035 built (owner: "faça tudo"); device batch 3 written.

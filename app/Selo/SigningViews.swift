@@ -161,10 +161,10 @@ struct AppIDsView: View {
 
     private func details(_ item: AppIDList.Item) -> String {
         let used = switch item.onDevice {
-        case true?: "on this device"
-        case false?: "not on this device"
-        case nil: "device not reached"
+        case true?: String(localized: "on this device")
+        case false?: String(localized: "not on this device")
+        case nil: String(localized: "device not reached")
         }
-        return item.expires > 0 ? "Until \(item.expires.shownDate) · \(used)" : used
+        return item.expires > 0 ? String(localized: "Until \(item.expires.shownDate) · \(used)") : used
     }
 }

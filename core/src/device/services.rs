@@ -12,6 +12,9 @@ pub const AFC: &[&str] = &["com.apple.afc.shim.remote"];
 pub const MISAGENT: &[&str] = &["com.apple.misagent.shim.remote"];
 pub const INSTALL: &[&str] = &["com.apple.mobile.installation_proxy.shim.remote"];
 pub const HOUSE_ARREST: &[&str] = &["com.apple.mobile.house_arrest.shim.remote"];
+pub const CRASH_MOVER: &[&str] = &["com.apple.crashreportmover.shim.remote"];
+pub const CRASH_COPY: &[&str] = &["com.apple.crashreportcopymobile.shim.remote"];
+pub const SYSLOG: &[&str] = &["com.apple.syslog_relay.shim.remote"];
 
 fn io(e: std::io::Error) -> String {
     e.to_string()
@@ -69,6 +72,15 @@ impl ServiceConn {
         self.send(value).await?;
         self.recv().await
     }
+
+    /// The next bytes of a service that streams them (syslog_relay).
+    pub async fn read_some(&mut self) -> Result<Vec<u8>, String> {
+        self.conn.read_some().await.map_err(io)
+    }
+
+    pub async fn read_exact(&mut self, n: usize) -> Result<Vec<u8>, String> {
+        self.conn.read_exact(n).await.map_err(io)
+    }
 }
 
 fn dict(pairs: &[(&str, Value)]) -> Dictionary {
@@ -98,6 +110,8 @@ pub async fn developer_mode(session: &Session) -> Result<Option<bool>, String> {
 const AFC_MAGIC: &[u8; 8] = b"CFA6LPAA";
 const OP_STATUS: u64 = 0x01;
 const OP_DATA: u64 = 0x02;
+const OP_READ_DIR: u64 = 0x03;
+const OP_FILE_INFO: u64 = 0x0A;
 const OP_REMOVE: u64 = 0x08;
 const OP_MKDIR: u64 = 0x09;
 const OP_OPEN: u64 = 0x0D;
@@ -218,19 +232,75 @@ impl Afc {
     }
 
     pub async fn read_file(&mut self, path: &str, limit: usize) -> Result<Vec<u8>, String> {
-        let handle = self.fopen(path, READ).await?;
         let mut out = Vec::new();
-        while out.len() < limit {
-            let mut req = handle.to_le_bytes().to_vec();
-            req.extend_from_slice(&(256u64 * 1024).to_le_bytes());
-            let block = self.op(OP_READ, &req, &[]).await?;
-            if block.is_empty() {
-                break;
-            }
-            out.extend_from_slice(&block);
-        }
-        let _ = self.fclose(handle).await;
+        self.copy_out(path, &mut out, limit as u64).await?;
         Ok(out)
+    }
+
+    /// Writes the file at `path` into `out`, at most `limit` bytes; how many.
+    pub async fn copy_out(&mut self, path: &str, out: &mut dyn std::io::Write, limit: u64) -> Result<u64, String> {
+        let handle = self.fopen(path, READ).await?;
+        let mut done = 0u64;
+        let copied = async {
+            while done < limit {
+                let mut req = handle.to_le_bytes().to_vec();
+                req.extend_from_slice(&(1u64 << 20).min(limit - done).to_le_bytes());
+                let block = self.op(OP_READ, &req, &[]).await?;
+                if block.is_empty() {
+                    break;
+                }
+                out.write_all(&block).map_err(|e| e.to_string())?;
+                done += block.len() as u64;
+            }
+            Ok::<_, String>(())
+        }.await;
+        let _ = self.fclose(handle).await;
+        copied.map(|()| done)
+    }
+
+    /// The names in a directory (without . and ..).
+    pub async fn read_dir(&mut self, path: &str) -> Result<Vec<String>, String> {
+        let body = self.op(OP_READ_DIR, &Self::path(path), &[]).await?;
+        Ok(body.split(|b| *b == 0).filter(|n| !n.is_empty() && *n != b"." && *n != b"..")
+            .map(|n| String::from_utf8_lossy(n).into_owned()).collect())
+    }
+
+    /// Whether `path` is a directory, and its size.
+    pub async fn info(&mut self, path: &str) -> Result<(bool, u64), String> {
+        let body = self.op(OP_FILE_INFO, &Self::path(path), &[]).await?;
+        let fields: Vec<String> = body.split(|b| *b == 0).map(|f| String::from_utf8_lossy(f).into_owned()).collect();
+        let value = |key: &str| fields.iter().position(|f| f == key).and_then(|i| fields.get(i + 1)).cloned().unwrap_or_default();
+        Ok((value("st_ifmt") == "S_IFDIR", value("st_size").parse().unwrap_or(0)))
+    }
+
+    /// Every file under `root` (recursively): path and size. Links and
+    /// what cannot be read are left out.
+    pub async fn files(&mut self, root: &str) -> Result<Vec<(String, u64)>, String> {
+        let (mut out, mut dirs) = (Vec::new(), vec![root.trim_end_matches('/').to_string()]);
+        while let Some(dir) = dirs.pop() {
+            let Ok(names) = self.read_dir(if dir.is_empty() { "/" } else { &dir }).await else { continue };
+            for name in names {
+                let path = format!("{dir}/{name}");
+                match self.info(&path).await {
+                    Ok((true, _)) => dirs.push(path),
+                    Ok((false, size)) => out.push((path, size)),
+                    Err(_) => {}
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    /// Creates `path`'s parent directories.
+    pub async fn make_parents(&mut self, path: &str) {
+        let mut current = String::new();
+        let parent = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        for part in parent.split('/').filter(|p| !p.is_empty()) {
+            current.push('/');
+            current.push_str(part);
+            let _ = self.mkdir(&current).await;
+        }
     }
 
 }
@@ -320,7 +390,8 @@ pub async fn install_profile(session: &Session, profile: &[u8]) -> Result<(), St
 pub async fn installed_apps(session: &Session) -> Result<Vec<Dictionary>, String> {
     let mut s = ServiceConn::open(session, INSTALL).await?;
     let attrs: Vec<Value> = ["CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName",
-        "CFBundleShortVersionString", "CFBundleVersion", "SignerIdentity", "ProfileValidated", "Path"]
+        "CFBundleShortVersionString", "CFBundleVersion", "SignerIdentity", "ProfileValidated", "Path", "Entitlements",
+        "StaticDiskUsage", "DynamicDiskUsage"]
         .iter().map(|s| Value::String((*s).into())).collect();
     s.send(&dict(&[
         ("Command", Value::String("Browse".into())),
@@ -342,6 +413,24 @@ pub async fn installed_apps(session: &Session) -> Result<Vec<Dictionary>, String
             return Ok(apps);
         }
     }
+}
+
+// --- crash reports and the system log --------------------------------------
+
+/// AFC over the device's crash reports, moved there first from where the
+/// system writes them (crashreportmover answers "ping" once done).
+pub async fn crash_reports(session: &Session) -> Result<Afc, String> {
+    let mut mover = ServiceConn::open(session, CRASH_MOVER).await?;
+    let ping = mover.read_exact(4).await?;
+    if &ping[..] != b"ping" {
+        crate::logf!("crash reports: the mover answered {ping:?}");
+    }
+    Ok(Afc::from_service(ServiceConn::open(session, CRASH_COPY).await?))
+}
+
+/// The system log as it is written: lines end in a newline and a NUL.
+pub async fn syslog(session: &Session) -> Result<ServiceConn, String> {
+    ServiceConn::open(session, SYSLOG).await
 }
 
 // --- house_arrest ----------------------------------------------------------

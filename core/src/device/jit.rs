@@ -370,9 +370,44 @@ impl Gdb {
     }
 
     async fn command(&mut self, packet: &str) -> Result<String, String> {
-        let sum = packet.bytes().fold(0u8, |a, b| a.wrapping_add(b));
-        self.send_raw(format!("${packet}#{sum:02x}").as_bytes()).await?;
+        self.send(packet).await?;
         self.response().await
+    }
+
+    async fn send(&mut self, packet: &str) -> Result<(), String> {
+        let sum = packet.bytes().fold(0u8, |a, b| a.wrapping_add(b));
+        self.send_raw(format!("${packet}#{sum:02x}").as_bytes()).await
+    }
+
+    /// `packet`, answered; when it lets the app run (`c`, `vCont;…`) and
+    /// `stop` turns true meanwhile, the app is interrupted and the debugger
+    /// detaches (dropping the connection instead can end the app), and the
+    /// answer is `CANCELLED`.
+    async fn command_or_stop(&mut self, packet: &str, stop: &dyn Fn() -> bool) -> Result<String, String> {
+        let resumes = matches!(packet.as_bytes().first(), Some(b'c' | b'C' | b's' | b'S')) || packet.starts_with("vCont;");
+        if !resumes {
+            return self.command(packet).await;
+        }
+        self.send(packet).await?;
+        let stopped = async {
+            while !stop() {
+                crate::rt::time::sleep(Duration::from_millis(200)).await;
+            }
+        };
+        let reply = tokio::select! {
+            reply = self.response() => Some(reply),
+            () = stopped => None,
+        };
+        if let Some(reply) = reply {
+            return reply;
+        }
+        logf!("jit: cancelled; interrupting the app and detaching");
+        let _ = crate::rt::time::timeout(STEP, async {
+            self.send_raw(&[0x03]).await?;
+            self.response().await?;
+            self.command("D").await
+        }).await;
+        Err(CANCELLED.into())
     }
 
     /// One reply packet, with run-length encoding and escapes undone.
@@ -467,12 +502,14 @@ fn script_for(name: &str) -> Script {
 
 /// Serves the app's JIT requests until it detaches (or for the one legacy one).
 const APP_QUIT: &str = "the app quit";
+/// How a served session ends when the user (or a newer JIT request) stops it.
+const CANCELLED: &str = "Cancelled.";
 
 /// legacy.js's protocol: one `brk #0x69` asking for the region x0/x1, then
 /// the debugger leaves.
-async fn serve_legacy(gdb: &mut Gdb) -> Result<(), String> {
+async fn serve_legacy(gdb: &mut Gdb, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     loop {
-        let stop = gdb.command("c").await?;
+        let stop = gdb.command_or_stop("c", cancelled).await?;
         let (Some(tid), Some(pc)) = (thread_of(&stop).map(str::to_string), register(&stop, "20")) else {
             if stop.starts_with('W') || stop.starts_with('X') {
                 return Err(APP_QUIT.into());
@@ -485,7 +522,7 @@ async fn serve_legacy(gdb: &mut Gdb) -> Result<(), String> {
         if insn & 0xFFE0_001F != 0xD420_0000 {
             // Not a brk: hand the signal back to the app.
             if let Some(sig) = stop.get(1..3) {
-                let _ = gdb.command(&format!("vCont;S{sig}:{tid}")).await;
+                gdb.command_or_stop(&format!("vCont;S{sig}:{tid}"), cancelled).await?;
             }
             continue;
         }
@@ -499,11 +536,18 @@ async fn serve_legacy(gdb: &mut Gdb) -> Result<(), String> {
 }
 
 /// Runs a JIT script against a debugger connection (not attached yet: the
-/// script attaches) until it ends.
-async fn run_script(gdb: &mut Gdb, script: JsScript) -> Result<(), String> {
+/// script attaches) until it ends, or until `cancelled` (the app is then
+/// detached, and the script ends with its connection).
+async fn run_script(gdb: &mut Gdb, script: JsScript, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     loop {
         match script.next() {
-            Some(Request::Command(packet)) => script.reply(gdb.command(&packet).await),
+            Some(Request::Command(packet)) => {
+                let reply = gdb.command_or_stop(&packet, cancelled).await;
+                if reply.as_ref().is_err_and(|e| e == CANCELLED) {
+                    return Err(CANCELLED.into());
+                }
+                script.reply(reply);
+            }
             Some(Request::Prepare(address, size)) => {
                 script.reply(prepare_region(gdb, address, size).await.map(|_| String::new()));
             }
@@ -531,12 +575,12 @@ pub enum Driver {
     Custom(String),
 }
 
-/// Serves process `pid` with `driver` until it ends.
-async fn drive(session: &Session, pid: u64, driver: &Driver) -> Result<(), String> {
+/// Serves process `pid` with `driver` until it ends or is `cancelled`.
+async fn drive(session: &Session, pid: u64, driver: &Driver, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     let source = match driver {
         Driver::Legacy => {
             let mut gdb = attach(session, pid).await?;
-            serve_legacy(&mut gdb).await?;
+            serve_legacy(&mut gdb, cancelled).await?;
             let _ = crate::rt::time::timeout(STEP, gdb.command("D")).await;
             return Ok(());
         }
@@ -544,7 +588,7 @@ async fn drive(session: &Session, pid: u64, driver: &Driver) -> Result<(), Strin
         Driver::Custom(source) => source.clone(),
     };
     let mut gdb = debugger(session).await?;
-    run_script(&mut gdb, JsScript::start(source, pid, has_txm(session))).await
+    run_script(&mut gdb, JsScript::start(source, pid, has_txm(session)), cancelled).await
 }
 
 /// JIT for the app. `stay`: attach to the app's processes already running
@@ -552,11 +596,12 @@ async fn drive(session: &Session, pid: u64, driver: &Driver) -> Result<(), Strin
 /// run one of its apps and waits for a debugger in the new process, so the
 /// user starts the app there first). `app_path`: its bundle. `serving` is
 /// told when serving starts and ends (Selo keeps itself running meanwhile).
-pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &str, stay: bool,
-                    progress: &dyn Fn(String), serving: &dyn Fn(bool)) -> Result<String, String>
+pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &str, stay: bool, host: &Host<'_>)
+    -> Result<String, String>
 {
+    let progress = host.progress;
     if stay {
-        return serve_running(session, app_path, name, &Driver::Universal, progress, serving).await;
+        return serve_running(session, app_path, name, &Driver::Universal, host).await;
     }
     let script = script_for(name);
     progress(format!("Starting {name}"));
@@ -573,11 +618,7 @@ pub async fn enable(session: &Session, bundle_id: &str, app_path: &str, name: &s
         return Ok(format!("{name} started with JIT."));
     }
     let driver = if script == Script::Legacy { Driver::Legacy } else { Driver::Universal };
-    progress(format!("JIT is on for {name}. Leave Selo in the background (do not close it) until you are done."));
-    serving(true);
-    let served = drive(session, pid, &driver).await;
-    serving(false);
-    ended(name, served)
+    serve(session, pid, name, &driver, host).await
 }
 
 /// How a served session ended, as the task says it.
@@ -589,14 +630,24 @@ fn ended(name: &str, served: Result<(), String>) -> Result<String, String> {
     }
 }
 
+/// What a JIT session tells Selo and asks it: steps to show, when serving
+/// starts and ends (Selo keeps itself running meanwhile), and whether the
+/// user stopped it.
+pub struct Host<'a> {
+    pub progress: &'a dyn Fn(String),
+    pub serving: &'a dyn Fn(bool),
+    pub cancelled: &'a dyn Fn() -> bool,
+}
+
 /// A process another app asked JIT for (LiveContainer's JIT enabler link):
 /// served with `driver` until it ends.
-pub async fn serve_pid(session: &Session, pid: u64, name: &str, driver: Driver, progress: &dyn Fn(String),
-                       serving: &dyn Fn(bool)) -> Result<String, String> {
-    progress(format!("JIT is on for {name}. Leave Selo in the background (do not close it) until you are done."));
-    serving(true);
-    let served = drive(session, pid, &driver).await;
-    serving(false);
+pub async fn serve(session: &Session, pid: u64, name: &str, driver: &Driver, host: &Host<'_>)
+    -> Result<String, String>
+{
+    (host.progress)(format!("JIT is on for {name}. Leave Selo in the background (do not close it) until you are done."));
+    (host.serving)(true);
+    let served = drive(session, pid, driver, host.cancelled).await;
+    (host.serving)(false);
     ended(name, served)
 }
 
@@ -630,8 +681,10 @@ async fn attach(session: &Session, pid: u64) -> Result<Gdb, String> {
 /// an app runs in when it does not use LiveContainer's bundle ID), each
 /// served by `driver` (as StikDebug serves the app LiveContainer names)
 /// until it quits or detaches.
-pub async fn serve_running(session: &Session, app_path: &str, name: &str, driver: &Driver,
-                           progress: &dyn Fn(String), serving: &dyn Fn(bool)) -> Result<String, String> {
+pub async fn serve_running(session: &Session, app_path: &str, name: &str, driver: &Driver, host: &Host<'_>)
+    -> Result<String, String>
+{
+    let progress = host.progress;
     progress(format!("Looking for {name} running"));
     let pids = running_pids(session, app_path).await?;
     if pids.is_empty() {
@@ -640,14 +693,14 @@ pub async fn serve_running(session: &Session, app_path: &str, name: &str, driver
     }
     progress(format!("JIT is on for {name}. Switch back to it; leave Selo in the background (do not close it) \
                       until you are done."));
-    serving(true);
+    (host.serving)(true);
     let ends = futures_util::future::join_all(pids.iter().map(|(pid, path)| async move {
         logf!("jit: serving {pid} ({path})");
-        let end = drive(session, *pid, driver).await;
+        let end = drive(session, *pid, driver, host.cancelled).await;
         logf!("jit: {pid}: {}", end.as_ref().err().map_or("ended", String::as_str));
         end
     })).await;
-    serving(false);
+    (host.serving)(false);
     match ends.into_iter().find_map(|e| e.err().filter(|e| e != APP_QUIT)) {
         Some(e) => Err(e),
         None => Ok(format!("{name} closed or finished; its JIT session ended.")),

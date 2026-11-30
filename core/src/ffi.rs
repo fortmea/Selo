@@ -96,8 +96,14 @@ mod tests {
     /// Without a pairing file the device check says so without the network;
     /// a TLS connection the app's bridge refuses is refused; unknown
     /// operations and requests are answered, not crashed on.
+    /// On a thread with the stack the app gives the core (`Core.onCoreThread`):
+    /// every operation's state is large in a debug build.
     #[test]
     fn answers_through_the_c_functions() {
+        std::thread::Builder::new().stack_size(16 << 20).spawn(answers).unwrap().join().unwrap();
+    }
+
+    fn answers() {
         let dir = state::scratch("ffi");
         std::fs::create_dir_all(&dir).unwrap();
         let setup = CString::new(json!({"documents": dir, "support": dir, "selfId": "io.github.fortmea.Selo.T",
@@ -108,6 +114,32 @@ mod tests {
         assert_eq!(call("not json")["ok"], false);
         assert_eq!(call(r#"{"op": "account"}"#)["value"]["signedIn"], false);
         assert_eq!(call(r#"{"op": "storage"}"#)["value"]["cache"], 0);
+        // Apple IDs kept aside (033): taking one up puts the one in use aside.
+        let keep = |email: &str, team: &str| {
+            let saved = dir.join("accounts").join(email);
+            std::fs::create_dir_all(&saved).unwrap();
+            let mut d = plist::Dictionary::new();
+            d.insert("email".into(), plist::Value::String(email.into()));
+            plist::to_file_xml(saved.join("account.plist"), &d).unwrap();
+            std::fs::write(saved.join("team.json"), json!({"id": team, "name": team, "free": true}).to_string()).unwrap();
+            std::fs::write(saved.join("signing-key.der"), team).unwrap();
+        };
+        keep("a@x.com", "TA");
+        keep("b@x.com", "TB");
+        assert_eq!(call(r#"{"op": "account"}"#)["value"]["others"].as_array().unwrap().len(), 2);
+        let now = call(r#"{"op": "switchAccount", "email": "a@x.com"}"#)["value"].clone();
+        assert_eq!((now["email"].as_str(), now["team"]["id"].as_str()), (Some("a@x.com"), Some("TA")));
+        let now = call(r#"{"op": "switchAccount", "email": "b@x.com"}"#)["value"].clone();
+        assert_eq!(now["others"][0]["email"], "a@x.com");
+        assert_eq!(std::fs::read(dir.join("signing-key.der")).unwrap(), b"TB");
+        assert_eq!(std::fs::read(dir.join("accounts/a@x.com/signing-key.der")).unwrap(), b"TA");
+        assert_eq!(engine::accounts_for(&["TA".into()]), [("a@x.com".to_string(), "TA".to_string())]);
+        assert_eq!(call(r#"{"op": "forgetAccount", "email": "a@x.com"}"#)["value"]["others"], json!([]));
+        assert_eq!(call(r#"{"op": "backups"}"#)["value"], json!([]));
+        assert_eq!(call(r#"{"op": "deleteLog", "name": "../installed.json"}"#)["ok"], false);
+        let folder = dir.join("out").to_string_lossy().into_owned();
+        let source = call(&json!({"op": "makeSource", "name": "Mine", "url": "https://x.y", "bundleIds": ["a"], "folder": folder}).to_string());
+        assert_eq!(source["error"], "None of these apps has its IPA kept by Selo.");
         let refused = crate::rt::block_on(crate::net::TcpStream::connect_tls("example.com", 443));
         assert!(refused.is_err());
         let _ = std::fs::remove_dir_all(&dir);

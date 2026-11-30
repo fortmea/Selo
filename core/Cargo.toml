@@ -42,6 +42,8 @@ rsa = { version = "0.9", features = ["sha2"] }
 futures-util = "0.3"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 flate2 = { version = "1", features = ["zlib-rs"] }
+lzma-rs = { version = "0.3", default-features = false }
+ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 
 [profile.release]
 opt-level = 3

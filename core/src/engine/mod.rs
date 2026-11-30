@@ -6,6 +6,7 @@
 //! given to companion apps is in `apps`, the catalog in `store`.
 
 pub mod apps;
+pub mod data;
 pub mod store;
 
 use std::collections::HashMap;
@@ -113,6 +114,31 @@ pub async fn open_url(message: &str, label: &str, url: &str) -> bool {
 }
 
 static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The running operation stops itself on a cancel, finishing what it holds
+/// (a JIT session detaches the debugger, a log recording keeps its file),
+/// instead of being dropped.
+static STOPS_ITSELF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the user asked the running operation to stop.
+pub fn cancelled() -> bool {
+    CANCEL.load(Ordering::SeqCst)
+}
+
+pub fn stops_itself(on: bool) {
+    STOPS_ITSELF.store(on, Ordering::SeqCst);
+}
+
+/// What a JIT session reports to Selo and asks it.
+pub fn jit_host<'a>(progress: &'a dyn Fn(String), serving: &'a dyn Fn(bool)) -> crate::device::jit::Host<'a> {
+    crate::device::jit::Host { progress, serving, cancelled: &cancelled }
+}
+
+/// A JIT session starts or stops serving: it stops itself meanwhile, and
+/// Selo keeps itself running.
+pub fn serving(on: bool) {
+    stops_itself(on);
+    keep_alive(on);
+}
 
 /// Stops the running operation (from any thread): it ends with
 /// "Cancelled." at its next step; what the device already did stays done.
@@ -123,7 +149,7 @@ pub fn cancel() {
 /// Operations that only read Selo's own files: they run at once, beside a
 /// task that holds the device.
 pub fn is_local(op: &str) -> bool {
-    ["account", "apps", "peek", "storage", "exportPairing"].contains(&op)
+    ["account", "apps", "peek", "storage", "exportPairing", "backups", "deleteBackup", "logs", "deleteLog", "makeSource"].contains(&op)
 }
 
 /// Runs one operation (`request["op"]`): {"ok": true, "value": …} or
@@ -132,12 +158,13 @@ pub fn call(request: &Value) -> Value {
     let op = request["op"].as_str().unwrap_or_default();
     if !is_local(op) {
         CANCEL.store(false, Ordering::SeqCst);
+        stops_itself(false);
     }
     // On the heap: every operation's state together is large for the
     // stack of the app's threads (512 KB).
     let result = setup().and_then(|_| rt::block_on(Box::pin(async {
         let cancelled = async {
-            while !CANCEL.load(Ordering::SeqCst) || is_local(op) {
+            while !CANCEL.load(Ordering::SeqCst) || is_local(op) || STOPS_ITSELF.load(Ordering::SeqCst) {
                 rt::time::sleep(Duration::from_millis(200)).await;
             }
         };
@@ -165,6 +192,8 @@ async fn run(op: &str, r: &Value) -> Result<Value, String> {
         "account" => account(),
         "signIn" => sign_in(text(r, "email")?, text(r, "password")?).await,
         "signOut" => sign_out(),
+        "switchAccount" => switch_account(text(r, "email")?),
+        "forgetAccount" => forget_account(text(r, "email")?),
         "chooseTeam" => choose_team().await,
         "certificates" => certificates().await,
         "revokeCertificate" => revoke_certificate(text(r, "serial")?).await,
@@ -173,13 +202,29 @@ async fn run(op: &str, r: &Value) -> Result<Value, String> {
         "appIds" => app_ids().await,
         "apps" => apps::list(),
         "peek" => apps::peek(text(r, "path")?),
-        "install" => apps::install(text(r, "path")?, apps::Options::from(r), None).await,
+        "install" => apps::install(text(r, "path")?, apps::Options::from_request(r), None).await,
         "installVersion" => apps::install_version(text(r, "key")?, text(r, "source")?, text(r, "channel")?).await,
         "refresh" => apps::refresh(r["bundleId"].as_str()).await,
         "update" => apps::update(text(r, "bundleId")?).await,
         "delete" => apps::delete(text(r, "bundleId")?).await,
         "pair" => pair().await,
         "storage" => apps::storage(),
+        "deviceApps" => apps::device_apps().await,
+        "makeSource" => {
+            let ids: Vec<String> = r["bundleIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+            store::make_source(text(r, "name")?, r["identifier"].as_str().unwrap_or(""), text(r, "url")?, &ids, text(r, "folder")?)
+        }
+        "adopt" => apps::adopt(text(r, "bundleId")?).await,
+        "backup" => data::backup(text(r, "bundleId")?).await,
+        "restore" => data::restore(text(r, "bundleId")?, text(r, "path")?).await,
+        "backups" => data::backups(),
+        "deleteBackup" => data::delete_backup(text(r, "name")?),
+        "crashLogs" => data::crash_logs().await,
+        "crashLog" => data::crash_log(text(r, "path")?).await,
+        "deleteCrashLog" => data::delete_crash_log(text(r, "path")?).await,
+        "recordLog" => data::record_log(r["filter"].as_str().unwrap_or("")).await,
+        "logs" => data::logs(),
+        "deleteLog" => data::delete_log(text(r, "name")?),
         "clearCache" => apps::clear_cache(),
         "exportPairing" => export_pairing(text(r, "folder")?),
         "jit" => apps::jit(text(r, "bundleId")?).await,
@@ -291,15 +336,119 @@ fn save_team(team: &Team) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// What Settings shows without asking anyone: the Apple ID and team.
+/// What Settings shows without asking anyone: the Apple ID and team, and
+/// the other Apple IDs Selo keeps.
 fn account() -> Result<Value, String> {
     let account = Account::load();
     let team = saved_team();
+    let others: Vec<Value> = saved_accounts().into_iter().map(|(email, team)| json!({
+        "email": email, "team": team.map(|t| json!({"id": t.id, "name": t.name, "free": t.free})),
+    })).collect();
     Ok(json!({
         "signedIn": account.is_some(),
         "email": account.map(|a| a.email),
         "team": team.map(|t| json!({"id": t.id, "name": t.name, "free": t.free})),
+        "others": others,
     }))
+}
+
+// --- several Apple IDs (033) ------------------------------------------------
+
+/// What one Apple ID keeps: its session, team and signing key. The one in
+/// use keeps them in Selo's folder, each other one in accounts/<email>/.
+const ACCOUNT_FILES: [&str; 3] = ["account.plist", "team.json", "signing-key.der"];
+
+fn saved_dir(email: &str) -> PathBuf {
+    state::path("accounts").join(email.replace('/', "_"))
+}
+
+/// The Apple IDs kept aside, with their teams.
+fn saved_accounts() -> Vec<(String, Option<Team>)> {
+    let mut out: Vec<(String, Option<Team>)> = std::fs::read_dir(state::path("accounts")).into_iter().flatten().flatten()
+        .filter_map(|e| {
+            let account = plist::from_file::<_, plist::Value>(e.path().join("account.plist")).ok()?;
+            let email = account.as_dictionary()?.get("email")?.as_string()?.to_string();
+            let team = std::fs::read(e.path().join("team.json")).ok()
+                .and_then(|b| serde_json::from_slice::<SavedTeam>(&b).ok())
+                .map(|t| Team { id: t.id, name: t.name, free: t.free });
+            Some((email, team))
+        }).collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// The teams of every Apple ID Selo keeps, the one in use first.
+pub fn account_teams() -> Vec<String> {
+    saved_team().into_iter().chain(saved_accounts().into_iter().filter_map(|(_, t)| t)).map(|t| t.id).collect()
+}
+
+/// The saved Apple IDs signing for `teams` (other than the one in use).
+pub fn accounts_for(teams: &[String]) -> Vec<(String, String)> {
+    saved_accounts().into_iter().filter_map(|(email, t)| t.filter(|t| teams.contains(&t.id)).map(|t| (email, t.id))).collect()
+}
+
+/// Moves the Apple ID in use aside (nothing when none is).
+fn put_aside() -> Result<(), String> {
+    let Some(account) = Account::load() else { return Ok(()) };
+    let dir = saved_dir(&account.email);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for name in ACCOUNT_FILES {
+        if state::path(name).exists() {
+            std::fs::rename(state::path(name), dir.join(name)).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// The saved Apple ID `email` becomes the one in use; the one in use is put
+/// aside.
+fn take_up(email: &str) -> Result<(), String> {
+    let dir = saved_dir(email);
+    if !dir.join("account.plist").exists() {
+        return Err(format!("Selo keeps no Apple ID {email}."));
+    }
+    put_aside()?;
+    for name in ACCOUNT_FILES {
+        if dir.join(name).exists() {
+            std::fs::rename(dir.join(name), state::path(name)).map_err(|e| e.to_string())?;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    logf!("apple: now signing as {email}");
+    Ok(())
+}
+
+/// Another Apple ID in use for a while (refreshing its apps); the one in
+/// use before comes back when this is dropped, however the work ended.
+pub struct Borrowed(Option<String>);
+
+impl Drop for Borrowed {
+    fn drop(&mut self) {
+        if let Some(email) = &self.0 {
+            if let Err(e) = take_up(email) {
+                logf!("apple: {email} could not be taken up again: {e}");
+            }
+        }
+    }
+}
+
+pub fn borrow(email: &str) -> Result<Borrowed, String> {
+    let before = Account::load().map(|a| a.email);
+    take_up(email)?;
+    Ok(Borrowed(before))
+}
+
+fn switch_account(email: &str) -> Result<Value, String> {
+    take_up(email)?;
+    account()
+}
+
+/// Forgets a saved Apple ID (its session and signing key).
+fn forget_account(email: &str) -> Result<Value, String> {
+    std::fs::remove_dir_all(saved_dir(email)).map_err(|_| format!("Selo keeps no Apple ID {email}."))?;
+    logf!("apple: forgot {email} at the user's request");
+    account()
 }
 
 /// The saved session, refreshed when its token is old. A failure keeps the
@@ -315,12 +464,32 @@ fn team() -> Result<Team, String> {
     saved_team().ok_or_else(|| NOT_SIGNED_IN.to_string())
 }
 
+/// Signs in; the Apple ID in use (if another) is kept aside, and comes back
+/// when this sign-in fails.
 async fn sign_in(email: &str, password: &str) -> Result<Value, String> {
     step("Signing in to Apple");
     let ask: Box<gsa::CodeAsker> = Box::new(|prompt| Box::pin(ask_code(prompt)));
     let status = |text: String| step(text);
-    let (gs, account) = gsa::login(email.trim(), password, ask.as_ref(), &status).await.map_err(|e| e.to_string())?;
+    let before = Account::load().map(|a| a.email);
+    put_aside()?;
+    let (gs, account) = match gsa::login(email.trim(), password, ask.as_ref(), &status).await {
+        Ok(signed) => signed,
+        Err(e) => {
+            if let Some(before) = before {
+                take_up(&before)?;
+            }
+            return Err(e.to_string());
+        }
+    };
     account.save().map_err(|e| format!("Signed in, but the session could not be saved: {e}"))?;
+    // The same Apple ID again: its signing key and team come back.
+    let dir = saved_dir(&account.email);
+    for name in ["team.json", "signing-key.der"] {
+        if dir.join(name).exists() && !state::path(name).exists() {
+            let _ = std::fs::rename(dir.join(name), state::path(name));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
     let team = pick_team(&gs, &account).await?;
     adopt_delivered(&gs, &account, &team).await;
     account_after(&account, &team)

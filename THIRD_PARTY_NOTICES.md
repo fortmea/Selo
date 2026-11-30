@@ -49,6 +49,8 @@ for some), BSD-3-Clause (`curve25519-dalek`, `ed25519-dalek`, `x25519-dalek`, `s
 LLVM-exception alternatives (`wasi`). Each crate's licence text is in its source package on
 crates.io. TLS is rootshell's; the program carries none.
 
+For tweak packages (028): `lzma-rs` (MIT) and `ruzstd` (MIT) unpack .deb files.
+
 Test-only: `idevice-srp` (MIT OR Apache-2.0) and `smoltcp` (0BSD).
 
 ## Apple certificates (`core/assets/certs/`)

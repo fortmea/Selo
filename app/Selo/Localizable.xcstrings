@@ -1,0 +1,1718 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@": {
+      "shouldTranslate": false
+    },
+    "%@ end within two days.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ terminam em até dois dias."
+          }
+        }
+      }
+    },
+    "%@ ends within two days.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ termina em até dois dias."
+          }
+        }
+      }
+    },
+    "%lld days": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dias"
+          }
+        }
+      }
+    },
+    "%lld of %lld left": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld livres"
+          }
+        }
+      }
+    },
+    "1 day": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 dia"
+          }
+        }
+      }
+    },
+    "A free Apple ID has room for two. Revoking one stops the apps signed with it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um Apple ID gratuito tem lugar para dois. Revogar um faz parar os apps assinados com ele."
+          }
+        }
+      }
+    },
+    "A free Apple ID works; its apps last 7 days and Selo refreshes them.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um Apple ID gratuito serve; os apps duram 7 dias e o Selo os renova."
+          }
+        }
+      }
+    },
+    "A free Apple ID's App ID lasts 7 days from when it was made; deleting one does not give it back. An install can take the App ID of an app not on this device.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um App ID de um Apple ID gratuito dura 7 dias desde que foi criado; apagar não o devolve. Uma instalação pode usar o App ID de um app que não está neste dispositivo."
+          }
+        }
+      }
+    },
+    "A free Apple ID's apps work for 7 days: refresh them before that. LocalDevVPN must be connected.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os apps de um Apple ID gratuito funcionam por 7 dias: renove-os antes disso. O LocalDevVPN precisa estar conectado."
+          }
+        }
+      }
+    },
+    "Add": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar"
+          }
+        }
+      }
+    },
+    "Add Another Apple ID": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar outro Apple ID"
+          }
+        }
+      }
+    },
+    "Add IPA": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar IPA"
+          }
+        }
+      }
+    },
+    "Add Tweaks…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar tweaks…"
+          }
+        }
+      }
+    },
+    "Add a source": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar uma fonte"
+          }
+        }
+      }
+    },
+    "All Apps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos os apps"
+          }
+        }
+      }
+    },
+    "Allow any device": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir qualquer dispositivo"
+          }
+        }
+      }
+    },
+    "AltSources list apps and where to download them.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AltSources listam apps e onde baixá-los."
+          }
+        }
+      }
+    },
+    "App": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        }
+      }
+    },
+    "App IDs": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App IDs"
+          }
+        }
+      }
+    },
+    "Apple ID": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple ID"
+          }
+        }
+      }
+    },
+    "Apps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps"
+          }
+        }
+      }
+    },
+    "Apps signed with it stop opening until they are installed again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os apps assinados com ele deixam de abrir até serem instalados de novo."
+          }
+        }
+      }
+    },
+    "Back Up Data": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer backup dos dados"
+          }
+        }
+      }
+    },
+    "Back up an app from its menu in Apps or All Apps. Restoring writes the backup's files over the app's; close the app first.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faça o backup de um app pelo menu dele em Apps ou Todos os apps. Restaurar grava os arquivos do backup por cima dos do app; feche o app antes."
+          }
+        }
+      }
+    },
+    "Backups": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar"
+          }
+        }
+      }
+    },
+    "Category": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categoria"
+          }
+        }
+      }
+    },
+    "Certificate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificado"
+          }
+        }
+      }
+    },
+    "Certificates": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificados"
+          }
+        }
+      }
+    },
+    "Change Team": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar de equipe"
+          }
+        }
+      }
+    },
+    "Check": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferir"
+          }
+        }
+      }
+    },
+    "Check again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificar de novo"
+          }
+        }
+      }
+    },
+    "Check for Updates": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurar atualizações"
+          }
+        }
+      }
+    },
+    "Checking the connection…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando a conexão…"
+          }
+        }
+      }
+    },
+    "Clear Other Downloads": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar outros downloads"
+          }
+        }
+      }
+    },
+    "Code": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código"
+          }
+        }
+      }
+    },
+    "Companion apps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apps parceiros"
+          }
+        }
+      }
+    },
+    "Connected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado"
+          }
+        }
+      }
+    },
+    "Crash Logs": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relatórios de falhas"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar"
+          }
+        }
+      }
+    },
+    "Delete %@?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar %@?"
+          }
+        }
+      }
+    },
+    "Delivered by the installer": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entregue pelo instalador"
+          }
+        }
+      }
+    },
+    "Developer Mode": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de Desenvolvedor"
+          }
+        }
+      }
+    },
+    "Developer disk image": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagem de disco de desenvolvedor"
+          }
+        }
+      }
+    },
+    "Device": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispositivo"
+          }
+        }
+      }
+    },
+    "Device Log": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log do dispositivo"
+          }
+        }
+      }
+    },
+    "Did not work": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não funcionou"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "Download": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar"
+          }
+        }
+      }
+    },
+    "Dylibs and .deb packages are put into the app and loaded with it. A tweak that needs Substrate needs ElleKit's dylib (libellekit.dylib) or its package too.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dylibs e pacotes .deb são colocados no app e carregados com ele. Um tweak que precisa do Substrate também precisa da dylib do ElleKit (libellekit.dylib) ou do pacote dele."
+          }
+        }
+      }
+    },
+    "Email": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E-mail"
+          }
+        }
+      }
+    },
+    "Enable JIT": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar JIT"
+          }
+        }
+      }
+    },
+    "Ended": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expirado"
+          }
+        }
+      }
+    },
+    "Entitlements": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entitlements"
+          }
+        }
+      }
+    },
+    "Expires": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expira"
+          }
+        }
+      }
+    },
+    "Export Selo's Certificate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar o certificado do Selo"
+          }
+        }
+      }
+    },
+    "Export the Pairing File": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar o arquivo de pareamento"
+          }
+        }
+      }
+    },
+    "Extensions: %lld. Each takes an App ID of its own (a free Apple ID has 10 a week). ": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensões: %lld. Cada uma usa um App ID próprio (um Apple ID gratuito tem 10 por semana). "
+          }
+        }
+      }
+    },
+    "For each app": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para cada app"
+          }
+        }
+      }
+    },
+    "Forget": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquecer"
+          }
+        }
+      }
+    },
+    "Forget %@?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquecer %@?"
+          }
+        }
+      }
+    },
+    "From Files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do app Arquivos"
+          }
+        }
+      }
+    },
+    "From a Link": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De um link"
+          }
+        }
+      }
+    },
+    "From your sources": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das suas fontes"
+          }
+        }
+      }
+    },
+    "Get a code another way": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receber o código de outro jeito"
+          }
+        }
+      }
+    },
+    "Give It the Certificate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dar o certificado a ele"
+          }
+        }
+      }
+    },
+    "Give It the Pairing File": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dar o arquivo de pareamento a ele"
+          }
+        }
+      }
+    },
+    "Give LiveContainer the Certificate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dar o certificado ao LiveContainer"
+          }
+        }
+      }
+    },
+    "IPAs of installed apps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPAs dos apps instalados"
+          }
+        }
+      }
+    },
+    "IPAs of installed apps are kept so they can be signed again when their App ID or certificate changes.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os IPAs dos apps instalados são guardados para que possam ser assinados de novo quando o App ID ou o certificado mudar."
+          }
+        }
+      }
+    },
+    "Identifier": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identificador"
+          }
+        }
+      }
+    },
+    "Identifier (optional)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identificador (opcional)"
+          }
+        }
+      }
+    },
+    "Import": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar"
+          }
+        }
+      }
+    },
+    "Import a Certificate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar um certificado"
+          }
+        }
+      }
+    },
+    "Increased Memory Limit": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite de memória ampliado"
+          }
+        }
+      }
+    },
+    "Increased Memory Limit lets games and emulators use more memory. Allow any device removes the list of devices the app says it supports.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O limite de memória ampliado deixa jogos e emuladores usarem mais memória. Permitir qualquer dispositivo remove a lista de dispositivos que o app diz suportar."
+          }
+        }
+      }
+    },
+    "Install": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalar"
+          }
+        }
+      }
+    },
+    "Install LiveContainer through Selo (Sources).": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instale o LiveContainer pelo Selo (Fontes)."
+          }
+        }
+      }
+    },
+    "Install from a link": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalar de um link"
+          }
+        }
+      }
+    },
+    "Install in LiveContainer": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalar no LiveContainer"
+          }
+        }
+      }
+    },
+    "Installed apps keep working until they end; refreshing needs you signed in.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os apps instalados continuam funcionando até expirarem; para renovar é preciso estar conectado."
+          }
+        }
+      }
+    },
+    "It is removed from this device with its data.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele é removido deste dispositivo com os dados."
+          }
+        }
+      }
+    },
+    "JIT with LiveContainer": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT com o LiveContainer"
+          }
+        }
+      }
+    },
+    "Keep It Refreshed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter renovado"
+          }
+        }
+      }
+    },
+    "Keep Selo open until it ends. Stop ends it; what the device already did stays done.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha o Selo aberto até terminar. Parar encerra; o que o dispositivo já fez continua feito."
+          }
+        }
+      }
+    },
+    "Keep the password with the file: the other device asks for it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarde a senha junto com o arquivo: o outro dispositivo vai pedi-la."
+          }
+        }
+      }
+    },
+    "Leave a field empty to keep the IPA's. Another identifier installs it as a separate app, beside the original.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixe um campo vazio para manter o do IPA. Outro identificador instala como um app separado, ao lado do original."
+          }
+        }
+      }
+    },
+    "Less than a day": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menos de um dia"
+          }
+        }
+      }
+    },
+    "LiveContainer › Settings: JIT Enabler: StikDebug. Selo answers StikDebug's link, so LiveContainer asks Selo directly. With StikDebug also installed, iOS sends the link to only one of them.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveContainer › Ajustes: JIT Enabler: StikDebug. O Selo responde ao link do StikDebug, então o LiveContainer pede direto ao Selo. Com o StikDebug também instalado, o iOS manda o link para só um deles."
+          }
+        }
+      }
+    },
+    "LiveContainer › Settings: turn on Use LiveContainer's Bundle ID.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveContainer › Ajustes: ative Use LiveContainer's Bundle ID."
+          }
+        }
+      }
+    },
+    "Long-press the app › Settings › Launch with JIT on. On A15 or M2 devices and later the app must support iOS 26 JIT; set its JIT launch script if its developer gives one.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque e segure o app › Ajustes › ative Launch with JIT. Em dispositivos A15 ou M2 e mais novos, o app precisa suportar o JIT do iOS 26; defina o script de JIT dele se o desenvolvedor fornecer um."
+          }
+        }
+      }
+    },
+    "Make a Source": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar uma fonte"
+          }
+        }
+      }
+    },
+    "Make the Source": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar a fonte"
+          }
+        }
+      }
+    },
+    "Missing: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faltando: %@"
+          }
+        }
+      }
+    },
+    "Model": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome"
+          }
+        }
+      }
+    },
+    "Needs a paid team": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precisa de uma equipe paga"
+          }
+        }
+      }
+    },
+    "Not connected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não conectado"
+          }
+        }
+      }
+    },
+    "Not refreshed yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não renovado"
+          }
+        }
+      }
+    },
+    "Nothing has been delivered yet. Run the installer line in rootshell.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada foi entregue ainda. Rode a linha do instalador no rootshell."
+          }
+        }
+      }
+    },
+    "On this device": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neste dispositivo"
+          }
+        }
+      }
+    },
+    "Once": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma vez"
+          }
+        }
+      }
+    },
+    "Only lines with… (optional)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só linhas com… (opcional)"
+          }
+        }
+      }
+    },
+    "Open in LiveContainer…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir no LiveContainer…"
+          }
+        }
+      }
+    },
+    "Other Apple IDs": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outros Apple IDs"
+          }
+        }
+      }
+    },
+    "Other downloads": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outros downloads"
+          }
+        }
+      }
+    },
+    "Paid team: no limit": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equipe paga: sem limite"
+          }
+        }
+      }
+    },
+    "Pair Again (Experimental)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parear de novo (experimental)"
+          }
+        }
+      }
+    },
+    "Pair Again replaces the pairing file without rootshell, if Settings › Developer Mode lists Pair with Selo. The code comes as a notification.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parear de novo troca o arquivo de pareamento sem o rootshell, se Ajustes › Modo de Desenvolvedor listar Pair with Selo. O código chega como notificação."
+          }
+        }
+      }
+    },
+    "Password": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senha"
+          }
+        }
+      }
+    },
+    "Record": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravar"
+          }
+        }
+      }
+    },
+    "Recorded": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravados"
+          }
+        }
+      }
+    },
+    "Refresh": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar"
+          }
+        }
+      }
+    },
+    "Refresh All": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar todos"
+          }
+        }
+      }
+    },
+    "Refresh Apps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar apps"
+          }
+        }
+      }
+    },
+    "Refresh all now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar todos agora"
+          }
+        }
+      }
+    },
+    "Refreshes the apps Selo installed, so they keep opening. LocalDevVPN must be connected.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renova os apps que o Selo instalou, para continuarem abrindo. O LocalDevVPN precisa estar conectado."
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover"
+          }
+        }
+      }
+    },
+    "Remove extensions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover extensões"
+          }
+        }
+      }
+    },
+    "Restore Data…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar dados…"
+          }
+        }
+      }
+    },
+    "Restore into %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar em %@"
+          }
+        }
+      }
+    },
+    "Revoke": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revogar"
+          }
+        }
+      }
+    },
+    "Revoke %@?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revogar %@?"
+          }
+        }
+      }
+    },
+    "Runs it inside LiveContainer instead: no App ID, no 3-app limit. Pick LiveContainer in the share sheet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Roda dentro do LiveContainer: sem App ID, sem o limite de 3 apps. Escolha o LiveContainer na folha de compartilhamento."
+          }
+        }
+      }
+    },
+    "Save the Folder…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar a pasta…"
+          }
+        }
+      }
+    },
+    "Selo forgets its sign-in and signing key. Apps it signed stop being refreshed until you sign in with it again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Selo esquece o login e a chave de assinatura. Os apps assinados com ele deixam de ser renovados até você entrar com ele de novo."
+          }
+        }
+      }
+    },
+    "Selo records what the device logs until you tap Stop. Type an app's name to keep only its lines.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Selo grava o log do dispositivo até você tocar em Parar. Digite o nome de um app para manter só as linhas dele."
+          }
+        }
+      }
+    },
+    "Selo signs and installs its new version itself, then closes: open it again. Your apps and sign-in stay.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Selo assina e instala a nova versão sozinho e depois fecha: abra de novo. Seus apps e o login continuam."
+          }
+        }
+      }
+    },
+    "Selo signs with it": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Selo assina com ele"
+          }
+        }
+      }
+    },
+    "Selo signs with what Apple's profile grants; turn one off to leave it out. Without get-task-allow there is no JIT and no data backup.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Selo assina com o que o perfil da Apple concede; desative um para deixá-lo de fora. Sem get-task-allow não há JIT nem backup de dados."
+          }
+        }
+      }
+    },
+    "Selo's picks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolhas do Selo"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes"
+          }
+        }
+      }
+    },
+    "Share the Log": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartilhar o log"
+          }
+        }
+      }
+    },
+    "Sign In": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrar"
+          }
+        }
+      }
+    },
+    "Sign Out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair"
+          }
+        }
+      }
+    },
+    "Sign out of %@?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair de %@?"
+          }
+        }
+      }
+    },
+    "Signing": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assinatura"
+          }
+        }
+      }
+    },
+    "Sources": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fontes"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
+        }
+      }
+    },
+    "Storage": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Armazenamento"
+          }
+        }
+      }
+    },
+    "Suggested": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugeridas"
+          }
+        }
+      }
+    },
+    "System": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistema"
+          }
+        }
+      }
+    },
+    "Tap one to sign with it. Refreshing renews each app with the Apple ID that signed it: three apps per free Apple ID.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em um para assinar com ele. A renovação renova cada app com o Apple ID que o assinou: três apps por Apple ID gratuito."
+          }
+        }
+      }
+    },
+    "Tap the app in LiveContainer; when it says to enable JIT, switch to Selo › Apps › LiveContainer (long-press) › Enable JIT, then switch back.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque no app no LiveContainer; quando ele pedir para ativar o JIT, vá ao Selo › Apps › LiveContainer (toque e segure) › Ativar JIT e volte."
+          }
+        }
+      }
+    },
+    "Tap the app: LiveContainer opens Selo, Selo serves JIT and opens LiveContainer again. Leave Selo in the background until you are done.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque no app: o LiveContainer abre o Selo, o Selo fornece o JIT e abre o LiveContainer de novo. Deixe o Selo em segundo plano até terminar."
+          }
+        }
+      }
+    },
+    "Team": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equipe"
+          }
+        }
+      }
+    },
+    "The app opens instead of waiting. JITProbe (Whetstone) shows whether JIT is available; Settings › Share the Log shows Selo's \"jit\" lines.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O app abre em vez de ficar esperando. O JITProbe (Whetstone) mostra se o JIT está disponível; Ajustes › Compartilhar o log mostra as linhas \"jit\" do Selo."
+          }
+        }
+      }
+    },
+    "The certificate's password": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A senha do certificado"
+          }
+        }
+      }
+    },
+    "The link is the folder where you will put the source on a web server: its apps.json and the IPAs.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O link é a pasta onde você vai colocar a fonte num servidor web: o apps.json e os IPAs."
+          }
+        }
+      }
+    },
+    "The pairing file lets other tools (SideStore, StikDebug) reach this device.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O arquivo de pareamento permite que outras ferramentas (SideStore, StikDebug) acessem este dispositivo."
+          }
+        }
+      }
+    },
+    "This app": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este app"
+          }
+        }
+      }
+    },
+    "To sign with one certificate on two devices: export it on one, import it on the other.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para assinar com um certificado em dois dispositivos: exporte em um e importe no outro."
+          }
+        }
+      }
+    },
+    "Tweaks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tweaks"
+          }
+        }
+      }
+    },
+    "Until %@ · %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Até %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "Until %@ · …%@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Até %1$@ · …%2$@"
+          }
+        }
+      }
+    },
+    "Update Selo to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar o Selo para %@"
+          }
+        }
+      }
+    },
+    "Update to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar para %@"
+          }
+        }
+      }
+    },
+    "Update: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualização: %@"
+          }
+        }
+      }
+    },
+    "Verification code": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código de verificação"
+          }
+        }
+      }
+    },
+    "Version": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versão"
+          }
+        }
+      }
+    },
+    "Versions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versões"
+          }
+        }
+      }
+    },
+    "Without the link": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem o link"
+          }
+        }
+      }
+    },
+    "Your password goes to Apple only; Selo never keeps it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua senha vai só para a Apple; o Selo nunca a guarda."
+          }
+        }
+      }
+    },
+    "device not reached": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dispositivo não alcançado"
+          }
+        }
+      }
+    },
+    "https://example.com/source": {
+      "shouldTranslate": false
+    },
+    "https://…": {
+      "shouldTranslate": false
+    },
+    "https://…/App.ipa": {
+      "shouldTranslate": false
+    },
+    "not on this device": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "não está neste dispositivo"
+          }
+        }
+      }
+    },
+    "on this device": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "neste dispositivo"
+          }
+        }
+      }
+    },
+    "team %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "equipe %@"
+          }
+        }
+      }
+    },
+    "unknown": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "desconhecido"
+          }
+        }
+      }
+    },
+    "your team (%@)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sua equipe (%@)"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

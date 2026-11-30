@@ -4,4 +4,6 @@
 
 pub mod bundle;
 pub mod codesign;
+pub mod deb;
+pub mod macho;
 pub mod p12;

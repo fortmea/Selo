@@ -17,6 +17,7 @@ struct AppsView: View {
     @State private var deleting: AppItem?
     @State private var seloUpdate: String?
     @State private var checked = Date.distantPast
+    @State private var restoring: AppItem?
 
     var body: some View {
         NavigationStack {
@@ -38,7 +39,8 @@ struct AppsView: View {
                     Section {
                         Button("Refresh all now") { Task { await core.run("Refreshing", ["op": "refresh"]) } }
                     } footer: {
-                        Text("\(soon.map(\.name).joined(separator: ", ")) \(soon.count == 1 ? "ends" : "end") within two days.")
+                        let names = soon.map(\.name).joined(separator: ", ")
+                        soon.count == 1 ? Text("\(names) ends within two days.") : Text("\(names) end within two days.")
                     }
                 }
                 Section {
@@ -94,6 +96,12 @@ struct AppsView: View {
             } message: {
                 Text("It is removed from this device with its data.")
             }
+            .fileImporter(isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }),
+                          allowedContentTypes: [.zip]) { result in
+                guard let app = restoring, case .success(let url) = result else { return }
+                restoring = nil
+                Task { await restore(app, from: url) }
+            }
             .sheet(item: $pending) { ipa in
                 InstallSheet(ipa: ipa) { options in
                     pending = nil
@@ -102,9 +110,8 @@ struct AppsView: View {
                         return
                     }
                     Task {
-                        await core.run("Installing \(ipa.info.name)",
-                                       ["op": "install", "path": ipa.path.path, "removeExtensions": options.removeExtensions,
-                                        "increasedMemory": options.increasedMemory])
+                        await core.run("Installing \(options.name.isEmpty ? ipa.info.name : options.name)", options.request(path: ipa.path))
+                        for tweak in options.tweaks { try? FileManager.default.removeItem(at: tweak.deletingLastPathComponent()) }
                     }
                 }
             }
@@ -131,6 +138,10 @@ struct AppsView: View {
             }
         }
         if !app.isSelo {
+            Button("Back Up Data", systemImage: "externaldrive") {
+                Task { await core.run("Backing up \(app.name)", ["op": "backup", "bundleId": app.bundleId]) }
+            }
+            Button("Restore Data…", systemImage: "arrow.uturn.backward") { restoring = app }
             Button("Enable JIT", systemImage: "bolt") {
                 Task { await core.run("JIT for \(app.name)", ["op": "jit", "bundleId": app.bundleId]) }
             }
@@ -148,6 +159,16 @@ struct AppsView: View {
         if !app.isSelo {
             Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
         }
+    }
+
+    /// A backup picked in Files, written into the app's data.
+    private func restore(_ app: AppItem, from url: URL) async {
+        guard let copy = PickedFile.copy(url) else {
+            failure = "That file cannot be read."
+            return
+        }
+        await core.run("Restoring \(app.name)", ["op": "restore", "bundleId": app.bundleId, "path": copy.path])
+        try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
     }
 
     /// At most once an hour: GitHub limits unauthenticated requests.
@@ -231,6 +252,26 @@ struct AppsView: View {
 
 extension UTType {
     static let ipa = UTType(importedAs: "com.apple.itunes.ipa", conformingTo: .zip)
+    static let dylib = UTType(filenameExtension: "dylib") ?? .data
+    static let deb = UTType(filenameExtension: "deb") ?? .data
+}
+
+/// A file picked in Files, copied where the core can read it (a folder of
+/// its own in the temporary folder, keeping its name).
+enum PickedFile {
+    static func copy(_ url: URL) -> URL? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let target = dir.appending(path: url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: target)
+            return target
+        } catch {
+            return nil
+        }
+    }
 }
 
 /// An IPA received and read, waiting for the user to install it.
@@ -248,9 +289,22 @@ struct PendingIPA: Identifiable {
 }
 
 private struct InstallSheet: View {
+    /// What the user chose: the switches and their changes to the app.
     struct Options {
         let removeExtensions: Bool
         let increasedMemory: Bool
+        let name: String
+        let identifier: String
+        let version: String
+        let anyDevice: Bool
+        let tweaks: [URL]
+        let dropEntitlements: [String]
+
+        func request(path: URL) -> [String: Any] {
+            ["op": "install", "path": path.path, "removeExtensions": removeExtensions, "increasedMemory": increasedMemory,
+             "name": name, "customId": identifier, "version": version, "anyDevice": anyDevice,
+             "tweaks": tweaks.map(\.path), "dropEntitlements": dropEntitlements]
+        }
     }
 
     let ipa: PendingIPA
@@ -258,23 +312,70 @@ private struct InstallSheet: View {
     let done: (Options?) -> Void
     @State private var removeExtensions = false
     @State private var increasedMemory = false
+    @State private var name = ""
+    @State private var identifier = ""
+    @State private var version = ""
+    @State private var anyDevice = false
+    @State private var tweaks: [URL] = []
+    @State private var pickingTweaks = false
+    @State private var dropped: Set<String> = []
+
+    /// What a free team's profile has, besides what the app asks for: the
+    /// entitlements the user may leave out of the signature.
+    private var entitlements: [IPAInfo.Entitlement] {
+        let standard = ["get-task-allow", "keychain-access-groups", "com.apple.security.application-groups"]
+        let asked = ipa.info.entitlements.filter { !["application-identifier", "com.apple.developer.team-identifier"].contains($0.key) }
+        return asked + standard.filter { key in !asked.contains { $0.key == key } }.map { IPAInfo.Entitlement(key: $0, free: true) }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Name", value: ipa.info.name)
-                    LabeledContent("Version", value: ipa.info.version.isEmpty ? "unknown" : ipa.info.version)
-                    LabeledContent("Identifier", value: ipa.info.bundleId)
+                    TextField("Name", text: $name, prompt: Text(ipa.info.name))
+                    TextField("Identifier", text: $identifier, prompt: Text(ipa.info.bundleId))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("Version", text: $version, prompt: Text(ipa.info.version.isEmpty ? "unknown" : ipa.info.version))
+                        .textInputAutocapitalization(.never)
+                } header: {
+                    Text("App")
+                } footer: {
+                    Text("Leave a field empty to keep the IPA's. Another identifier installs it as a separate app, beside the original.")
                 }
                 Section {
                     if ipa.info.removable > 0 {
                         Toggle("Remove extensions", isOn: $removeExtensions)
                     }
                     Toggle("Increased Memory Limit", isOn: $increasedMemory)
+                    Toggle("Allow any device", isOn: $anyDevice)
                 } footer: {
-                    Text((ipa.info.removable > 0 ? "It has \(ipa.info.extensions) extension\(ipa.info.extensions == 1 ? "" : "s"); each takes an App ID of its own (a free Apple ID has 10 a week). " : "")
-                         + "Increased Memory Limit lets games and emulators use more memory.")
+                    Text((ipa.info.removable > 0 ? String(localized: "Extensions: \(ipa.info.extensions). Each takes an App ID of its own (a free Apple ID has 10 a week). ") : "")
+                         + String(localized: "Increased Memory Limit lets games and emulators use more memory. Allow any device removes the list of devices the app says it supports."))
+                }
+                Section {
+                    ForEach(tweaks, id: \.self) { Text($0.lastPathComponent) }
+                        .onDelete { tweaks.remove(atOffsets: $0) }
+                    Button("Add Tweaks…") { pickingTweaks = true }
+                } header: {
+                    Text("Tweaks")
+                } footer: {
+                    Text("Dylibs and .deb packages are put into the app and loaded with it. A tweak that needs Substrate needs ElleKit's dylib (libellekit.dylib) or its package too.")
+                }
+                Section {
+                    ForEach(entitlements) { item in
+                        Toggle(isOn: Binding(get: { !dropped.contains(item.key) },
+                                             set: { if $0 { dropped.remove(item.key) } else { dropped.insert(item.key) } })) {
+                            VStack(alignment: .leading) {
+                                Text(item.key).font(.footnote.monospaced())
+                                if !item.free { Text("Needs a paid team").font(.caption).foregroundStyle(.orange) }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Entitlements")
+                } footer: {
+                    Text("Selo signs with what Apple's profile grants; turn one off to leave it out. Without get-task-allow there is no JIT and no data backup.")
                 }
                 Section {
                     ShareLink("Open in LiveContainer…", item: ipa.path)
@@ -284,11 +385,25 @@ private struct InstallSheet: View {
             }
             .navigationTitle("Install")
             .navigationBarTitleDisplayMode(.inline)
+            .fileImporter(isPresented: $pickingTweaks, allowedContentTypes: [.dylib, .deb], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result else { return }
+                tweaks += urls.compactMap(PickedFile.copy)
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Install") { done(Options(removeExtensions: removeExtensions, increasedMemory: increasedMemory)) }
+                    Button("Install") {
+                        done(Options(removeExtensions: removeExtensions, increasedMemory: increasedMemory,
+                                     name: name.trimmingCharacters(in: .whitespaces), identifier: identifier.trimmingCharacters(in: .whitespaces),
+                                     version: version.trimmingCharacters(in: .whitespaces), anyDevice: anyDevice, tweaks: tweaks,
+                                     dropEntitlements: Array(dropped)))
+                    }
                 }
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { done(nil) } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) {
+                        for tweak in tweaks { try? FileManager.default.removeItem(at: tweak.deletingLastPathComponent()) }
+                        done(nil)
+                    }
+                }
             }
         }
     }
@@ -319,12 +434,12 @@ private struct AppRow: View {
     }
 
     private var left: String {
-        guard let days = app.daysLeft(now: Date()) else { return "Not refreshed yet" }
+        guard let days = app.daysLeft(now: Date()) else { return String(localized: "Not refreshed yet") }
         switch days {
-        case ..<0: return "Ended"
-        case 0: return "Less than a day"
-        case 1: return "1 day"
-        default: return "\(days) days"
+        case ..<0: return String(localized: "Ended")
+        case 0: return String(localized: "Less than a day")
+        case 1: return String(localized: "1 day")
+        default: return String(localized: "\(days) days")
         }
     }
 

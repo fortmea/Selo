@@ -56,20 +56,145 @@ pub struct Installed {
     pub channel: String,
     /// LiveContainer: the certificate it was last given.
     pub lc_cert: String,
+    /// What the user changed in it (kept for its refreshes and updates).
+    #[serde(default)]
+    pub custom: Custom,
 }
 
-/// How an IPA is installed (the install sheet's switches).
-#[derive(Clone, Copy, Default)]
+/// What the user changes in an app as it is signed: its name, identifier
+/// and version (empty: the IPA's), the devices it allows (027), tweaks
+/// injected (028), entitlements left out of its signature (029).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Custom {
+    pub name: String,
+    pub bundle_id: String,
+    pub version: String,
+    /// UISupportedDevices removed: the app installs on any device.
+    pub any_device: bool,
+    /// Dylibs kept in Selo's tweaks/ folder, put into the app's Frameworks/.
+    pub tweaks: Vec<Tweak>,
+    pub drop_entitlements: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tweak {
+    pub path: String,
+    /// Loaded by the app (a tweak), or only there for one (a library).
+    pub load: bool,
+}
+
+/// Entitlements a free team's profile grants (Xcode's free provisioning);
+/// an app asking for others is signed without them.
+const FREE_ENTITLEMENTS: [&str; 6] = ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow",
+    "keychain-access-groups", "com.apple.security.application-groups", "com.apple.developer.kernel.increased-memory-limit"];
+
+/// Entitlements every signature keeps: without them the app is not the
+/// team's.
+const REQUIRED_ENTITLEMENTS: [&str; 2] = ["application-identifier", "com.apple.developer.team-identifier"];
+
+/// How an IPA is installed (the install sheet's switches and changes).
+#[derive(Clone, Default)]
 pub struct Options {
     pub remove_extensions: bool,
     pub increased_memory: bool,
+    pub custom: Custom,
 }
 
-impl From<&Json> for Options {
-    fn from(r: &Json) -> Options {
-        Options { remove_extensions: r["removeExtensions"].as_bool() == Some(true),
-                  increased_memory: r["increasedMemory"].as_bool() == Some(true) }
+impl Options {
+    /// From the install request: tweaks as the files the user picked (kept
+    /// by `keep_tweaks` when the install starts).
+    pub fn from_request(r: &Json) -> Options {
+        let text = |k: &str| r[k].as_str().unwrap_or("").trim().to_string();
+        let list = |k: &str| r[k].as_array().into_iter().flatten().filter_map(Json::as_str).map(str::to_string).collect::<Vec<_>>();
+        Options {
+            remove_extensions: r["removeExtensions"].as_bool() == Some(true),
+            increased_memory: r["increasedMemory"].as_bool() == Some(true),
+            custom: Custom {
+                name: text("name"), bundle_id: text("customId"), version: text("version"),
+                any_device: r["anyDevice"].as_bool() == Some(true),
+                tweaks: list("tweaks").into_iter().map(|path| Tweak { path, load: true }).collect(),
+                drop_entitlements: list("dropEntitlements"),
+            },
+        }
     }
+
+    fn of(entry: &Installed) -> Options {
+        Options { remove_extensions: entry.remove_extensions, increased_memory: entry.increased_memory, custom: entry.custom.clone() }
+    }
+}
+
+/// Copies the picked tweaks into Selo's tweaks/ folder (a .deb unpacked
+/// into its dylibs), so a full refresh injects them again.
+fn keep_tweaks(picked: &[Tweak]) -> Result<Vec<Tweak>, String> {
+    if picked.is_empty() {
+        return Ok(vec![]);
+    }
+    let dir = state::path("tweaks").join(uuid::Uuid::new_v4().simple().to_string());
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut kept = Vec::new();
+    for t in picked {
+        let source = Path::new(&t.path);
+        let data = std::fs::read(source).map_err(|e| format!("{}: {e}", source.display()))?;
+        let name = source.file_name().and_then(|n| n.to_str()).unwrap_or("tweak.dylib");
+        let found: Vec<(String, Vec<u8>, bool)> = if name.ends_with(".deb") {
+            crate::sign::deb::dylibs(&data)?.into_iter().map(|d| (d.name, d.data, d.tweak)).collect()
+        } else {
+            vec![(name.to_string(), data, t.load)]
+        };
+        if found.is_empty() {
+            return Err(format!("{name} has no dylib."));
+        }
+        for (name, data, load) in found {
+            if crate::sign::macho::dylibs(&data).is_err() {
+                return Err(format!("{name} is not a library for this device."));
+            }
+            let path = dir.join(&name);
+            std::fs::write(&path, data).map_err(|e| e.to_string())?;
+            kept.push(Tweak { path: path.to_string_lossy().into(), load });
+        }
+    }
+    Ok(kept)
+}
+
+/// The tweaks' folder, once no app uses its files.
+fn forget_tweaks(custom: &Custom, list: &[Installed]) {
+    for t in &custom.tweaks {
+        if !list.iter().any(|e| e.custom.tweaks.iter().any(|o| o.path == t.path)) {
+            let _ = std::fs::remove_file(&t.path);
+            if let Some(dir) = Path::new(&t.path).parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+    }
+}
+
+/// The user's changes, into the IPA before it is signed.
+fn customize(ipa: &mut Ipa, c: &Custom) -> Result<(), String> {
+    if !c.name.is_empty() || !c.bundle_id.is_empty() || !c.version.is_empty() || c.any_device {
+        ipa.edit_main_info(|info| {
+            let mut set = |key: &str, value: &str| {
+                if !value.is_empty() {
+                    info.insert(key.into(), Value::String(value.into()));
+                }
+            };
+            set("CFBundleDisplayName", &c.name);
+            set("CFBundleIdentifier", &c.bundle_id);
+            set("CFBundleShortVersionString", &c.version);
+            if c.any_device {
+                info.remove("UISupportedDevices");
+            }
+        })?;
+    }
+    if !c.tweaks.is_empty() {
+        let libs = c.tweaks.iter().map(|t| {
+            let data = std::fs::read(&t.path).map_err(|_| "A tweak it was installed with is gone: install it again.".to_string())?;
+            let name = Path::new(&t.path).file_name().and_then(|n| n.to_str()).unwrap_or("tweak.dylib").to_string();
+            Ok((name, data, t.load))
+        }).collect::<Result<Vec<_>, String>>()?;
+        ipa.inject(&libs)?;
+    }
+    Ok(())
 }
 
 /// Selo itself, as the installer put it on the device.
@@ -364,7 +489,7 @@ fn signed_path() -> PathBuf {
 
 /// App IDs, profiles and the signature; the signed IPA at `signed_path`.
 /// `previous`: on a refresh or update, the app's identifier and its bundles'.
-async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, opts: Options,
+async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, opts: &Options,
                           previous: Option<(&str, &BTreeMap<String, String>)>) -> Result<Prepared, String> {
     let portal = job.portal();
     let team = job.team.id.as_str();
@@ -375,6 +500,9 @@ async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, opts:
         let n = ipa.drop_extensions()?;
         logf!("install: removed {n} extension files");
     }
+    // What the app is comes from the IPA as it was.
+    let kind = kind_for(&ipa.main_app()?.id, has_sidestore_framework(&ipa));
+    customize(&mut ipa, &opts.custom)?;
     let main = ipa.main_app()?;
     let version = main.info.get("CFBundleShortVersionString").and_then(Value::as_string).unwrap_or("").to_string();
     let bundles = ipa.bundles()?;
@@ -452,6 +580,9 @@ async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, opts:
             .ok_or("The profile has no entitlements.")?;
         entitlements.insert("application-identifier".into(), Value::String(format!("{team}.{new_id}")));
         entitlements.insert("com.apple.developer.team-identifier".into(), Value::String(team.into()));
+        for key in opts.custom.drop_entitlements.iter().filter(|k| !REQUIRED_ENTITLEMENTS.contains(&k.as_str())) {
+            entitlements.remove(key);
+        }
         plan_bundles.insert(b.dir.clone(), Signing { new_id, profile, entitlements });
     }
     let add_files = alt_certificate(&bundles, &main, &cert, &job.udid, &mut info_edits)?;
@@ -462,7 +593,6 @@ async fn prepare_and_sign(job: &Job, shared: &mut Shared, ipa_path: &Path, opts:
         info_edits,
         add_files,
     };
-    let kind = kind_for(&main.id, has_sidestore_framework(&ipa));
     rt::block_in_place(|| {
         bundle::sign(&mut ipa, &plan, &mut |n, t| progress(format!("Signing {n} of {t}"), (n * 100 / t.max(1)) as u32))?;
         step("Packing the app");
@@ -629,28 +759,13 @@ async fn place_pairing_file(session: &Session, installed_id: &str, kind: &str, r
         _ => return Ok(false),
     };
     let mut afc = services::app_container(session, installed_id, false).await?;
-    let parents = |path: &str| {
-        let mut dirs = Vec::new();
-        let mut current = String::new();
-        let parent = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        for part in parent.split('/').filter(|p| !p.is_empty()) {
-            current.push('/');
-            current.push_str(part);
-            dirs.push(current.clone());
-        }
-        dirs
-    };
     let xml = record.to_remote_only_xml();
     for path in files {
-        for dir in parents(path) {
-            let _ = afc.mkdir(&dir).await;
-        }
+        afc.make_parents(path).await;
         afc.write_file(path, &mut &xml[..], xml.len() as u64, &mut |_, _| {}).await?;
     }
     if let Some(prefs_path) = prefs {
-        for dir in parents(&prefs_path) {
-            let _ = afc.mkdir(&dir).await;
-        }
+        afc.make_parents(&prefs_path).await;
         let existing = afc.read_file(&prefs_path, 1 << 20).await.unwrap_or_default();
         let mut prefs: Dictionary = plist::from_bytes::<Value>(&existing).ok().and_then(Value::into_dictionary).unwrap_or_default();
         prefs.insert("isPairingReset".into(), Value::Boolean(false));
@@ -700,8 +815,10 @@ pub fn list() -> Result<Json, String> {
 /// The app an IPA holds, before installing it.
 pub fn peek(path: &str) -> Result<Json, String> {
     let p = bundle::peek(Path::new(path))?;
+    let entitlements: Vec<Json> = p.entitlements.iter().map(|k| json!({"key": k, "free": FREE_ENTITLEMENTS.contains(&k.as_str())}))
+        .collect();
     Ok(json!({"name": p.name, "bundleId": p.id, "version": p.version, "extensions": p.extensions,
-              "removable": p.removable}))
+              "removable": p.removable, "entitlements": entitlements}))
 }
 
 /// Copies an IPA the app received into Selo's own folder (kept for a full
@@ -735,16 +852,22 @@ async fn install_kept(kept: &Path, opts: Options, from: Option<Installed>) -> Re
     let mut job = job().await?;
     step("Checking the certificate, App IDs and apps");
     let mut shared = shared(&job).await?;
+    let custom = Custom { tweaks: keep_tweaks(&opts.custom.tweaks)?, ..opts.custom };
+    let name = if custom.name.is_empty() { entry.name } else { custom.name.clone() };
+    let version = if custom.version.is_empty() { entry.version } else { custom.version.clone() };
     let entry = Installed { ipa_path: kept.to_string_lossy().into(), remove_extensions: opts.remove_extensions,
-                            increased_memory: opts.increased_memory, ..entry };
-    let done = sign_and_install(&mut job, &mut shared, entry, None).await?;
-    Ok(json!(done + &finish(&shared).await))
+                            increased_memory: opts.increased_memory, custom: custom.clone(), name, version, ..entry };
+    let done = sign_and_install(&mut job, &mut shared, entry, None).await;
+    if done.is_err() {
+        forget_tweaks(&custom, &installed());
+    }
+    Ok(json!(done? + &finish(&shared).await))
 }
 
 async fn sign_and_install(job: &mut Job, shared: &mut Shared, mut entry: Installed,
                           previous: Option<(String, BTreeMap<String, String>)>) -> Result<String, String> {
-    let opts = Options { remove_extensions: entry.remove_extensions, increased_memory: entry.increased_memory };
-    let prepared = prepare_and_sign(job, shared, Path::new(&entry.ipa_path), opts,
+    let opts = Options::of(&entry);
+    let prepared = prepare_and_sign(job, shared, Path::new(&entry.ipa_path), &opts,
                                     previous.as_ref().map(|(id, ids)| (id.as_str(), ids))).await?;
     if entry.version.is_empty() {
         entry.version = prepared.version.clone();
@@ -865,6 +988,7 @@ fn forget_missing(on_device: &[String]) -> Vec<Installed> {
     if !gone.is_empty() {
         for g in &gone {
             logf!("apps: {} ({}) is no longer on the device; forgotten", g.name, g.bundle_id);
+            forget_tweaks(&g.custom, &kept);
         }
         save_installed(&kept);
     }
@@ -873,8 +997,44 @@ fn forget_missing(on_device: &[String]) -> Vec<Installed> {
 
 /// Refreshes one app, or all: the quick refresh where it works (new
 /// profiles only), else signed and installed again from the kept IPA.
-/// Selo itself is signed again from its own release.
+/// Selo itself is signed again from its own release. Apps another saved
+/// Apple ID signed are refreshed with that one (033), each in turn.
 pub async fn refresh(bundle_id: Option<&str>) -> Result<Json, String> {
+    let wanted: Vec<Installed> = with_selo(installed()).into_iter().filter(|e| bundle_id.is_none_or(|b| b == e.bundle_id)).collect();
+    if wanted.is_empty() {
+        return Err("Selo did not install this app.".into());
+    }
+    let active = super::account_teams().into_iter().next().unwrap_or_default();
+    let teams: Vec<String> = wanted.iter().map(|e| e.team.clone()).filter(|t| !t.is_empty() && *t != active).collect();
+    let others = super::accounts_for(&teams);
+    let theirs = |e: &Installed| others.iter().any(|(_, t)| *t == e.team);
+    let mut results = Vec::new();
+    if wanted.iter().any(|e| !theirs(e)) {
+        results.push(refresh_with(bundle_id, &|e| !theirs(e)).await);
+    }
+    for (email, team) in &others {
+        step(format!("Refreshing with {email}"));
+        let borrowed = super::borrow(email);
+        results.push(match borrowed {
+            Ok(_back) => refresh_with(bundle_id, &|e| e.team == *team).await,
+            Err(e) => Err(e),
+        });
+    }
+    let (done, failed): (Vec<_>, Vec<_>) = results.into_iter().partition(Result::is_ok);
+    let text = |r: Result<Json, String>| match r {
+        Ok(v) => v.as_str().unwrap_or("").to_string(),
+        Err(e) => e,
+    };
+    let done = done.into_iter().map(text).collect::<Vec<_>>().join(" ");
+    if failed.is_empty() {
+        Ok(json!(done.trim()))
+    } else {
+        Err(format!("{done}\n{}", failed.into_iter().map(text).collect::<Vec<_>>().join("\n")).trim().to_string())
+    }
+}
+
+/// One Apple ID's refresh: the apps `mine` picks.
+async fn refresh_with(bundle_id: Option<&str>, mine: &dyn Fn(&Installed) -> bool) -> Result<Json, String> {
     let mut job = job().await?;
     step("Checking the certificate, App IDs and apps");
     let mut shared = shared(&job).await?;
@@ -887,10 +1047,7 @@ pub async fn refresh(bundle_id: Option<&str>) -> Result<Json, String> {
         }
     }
     save_installed(&saved);
-    let list: Vec<Installed> = saved.into_iter().filter(|e| bundle_id.is_none_or(|b| b == e.bundle_id)).collect();
-    if list.is_empty() {
-        return Err("Selo did not install this app.".into());
-    }
+    let list: Vec<Installed> = saved.into_iter().filter(|e| bundle_id.is_none_or(|b| b == e.bundle_id) && mine(e)).collect();
     let results = refresh_profiles(&job, &list, &shared).await;
     let (mut refreshed, mut slow) = (Vec::new(), Vec::new());
     let mut saved = installed();
@@ -1028,6 +1185,8 @@ pub async fn update(bundle_id: &str) -> Result<Json, String> {
         let _ = std::fs::remove_file(&old);
     }
     entry.version = version.version.clone();
+    // The new version is its own, whatever the old one was shown as.
+    entry.custom.version.clear();
     entry.source_url = version.url.clone();
     let name = entry.name.clone();
     let mut job = job().await?;
@@ -1048,8 +1207,12 @@ pub async fn delete(bundle_id: &str) -> Result<Json, String> {
             let _ = std::fs::remove_file(&e.ipa_path);
         }
     }
+    let gone: Vec<Installed> = list.iter().filter(|i| i.bundle_id == bundle_id).cloned().collect();
     list.retain(|i| i.bundle_id != bundle_id);
     save_installed(&list);
+    for e in gone {
+        forget_tweaks(&e.custom, &list);
+    }
     Ok(json!("Deleted. Its App IDs stay reserved until they end, and can be reused."))
 }
 
@@ -1086,9 +1249,71 @@ pub async fn jit(bundle_id: &str) -> Result<Json, String> {
         .find(|d| d.get("CFBundleIdentifier").and_then(Value::as_string) == Some(bundle_id))
         .and_then(|d| d.get("Path")).and_then(Value::as_string).map(str::to_string)
         .ok_or("This app is not on the device.")?;
-    let serving = |on: bool| super::keep_alive(on);
-    crate::device::jit::enable(&session, bundle_id, &app_path, &name, takes_certificate(&kind), &|t| step(t), &serving)
+    let host = super::jit_host(&|t| step(t), &super::serving);
+    crate::device::jit::enable(&session, bundle_id, &app_path, &name, takes_certificate(&kind), &host)
         .await.map(Json::String)
+}
+
+/// Every app on the device (032): who signed it, how big it is, whether
+/// Selo knows it, and whether one of the user's teams signed it (Selo can
+/// then keep it refreshed).
+pub async fn device_apps() -> Result<Json, String> {
+    let (session, _) = super::device_session().await?;
+    let apps = services::installed_apps(&session).await?;
+    let known = installed();
+    let teams = super::account_teams();
+    let mut list: Vec<Json> = apps.iter().map(|d| {
+        let text = |k: &str| d.get(k).and_then(Value::as_string).unwrap_or("").to_string();
+        let id = text("CFBundleIdentifier");
+        let entitlements = d.get("Entitlements").and_then(Value::as_dictionary);
+        let team = entitlements.and_then(|e| e.get("com.apple.developer.team-identifier")).and_then(Value::as_string)
+            .or_else(|| entitlements.and_then(|e| e.get("application-identifier")).and_then(Value::as_string)
+                .and_then(|a| a.split('.').next()))
+            .unwrap_or("").to_string();
+        let size = ["StaticDiskUsage", "DynamicDiskUsage"].iter()
+            .filter_map(|k| d.get(k).and_then(Value::as_unsigned_integer)).sum::<u64>();
+        let name = [text("CFBundleDisplayName"), text("CFBundleName"), id.clone()].into_iter().find(|n| !n.is_empty()).unwrap_or_default();
+        json!({"bundleId": id, "name": name, "version": text("CFBundleShortVersionString"), "team": team, "size": size,
+               "appStore": text("SignerIdentity") == "Apple iPhone OS Application Signing",
+               "managed": known.iter().any(|e| e.bundle_id == id), "ours": !team.is_empty() && teams.contains(&team)})
+    }).collect();
+    list.sort_by_key(|a| a["name"].as_str().unwrap_or("").to_lowercase());
+    Ok(Json::Array(list))
+}
+
+/// Keeps an app another tool installed with the team's certificate
+/// refreshed (032): its profiles are renewed like Selo's own apps'. Selo has
+/// no IPA for it: when a quick refresh is not possible it asks for one.
+pub async fn adopt(bundle_id: &str) -> Result<Json, String> {
+    let job = job().await?;
+    let app = services::installed_apps(&job.session).await?.into_iter()
+        .find(|d| d.get("CFBundleIdentifier").and_then(Value::as_string) == Some(bundle_id))
+        .ok_or("This app is not on the device.")?;
+    let team = app.get("Entitlements").and_then(Value::as_dictionary)
+        .and_then(|e| e.get("com.apple.developer.team-identifier")).and_then(Value::as_string).unwrap_or("");
+    if team != job.team.id {
+        return Err(format!("It is signed by team {team}, not {}: sign in with that Apple ID first.", job.team.name));
+    }
+    step("Checking the certificate and App IDs");
+    let shared = shared(&job).await?;
+    let ids: BTreeMap<String, String> = shared.app_ids.iter()
+        .filter(|a| a.identifier == bundle_id || a.identifier.starts_with(&format!("{bundle_id}.")))
+        .map(|a| (a.identifier.clone(), a.identifier.clone())).collect();
+    if ids.is_empty() {
+        return Err("Its App ID is not the team's any more: install it again from an IPA.".into());
+    }
+    let text = |k: &str| app.get(k).and_then(Value::as_string).unwrap_or("").to_string();
+    let name = [text("CFBundleDisplayName"), text("CFBundleName"), bundle_id.to_string()].into_iter()
+        .find(|n| !n.is_empty()).unwrap_or_default();
+    let entry = Installed { bundle_id: bundle_id.into(), original_id: bundle_id.into(), name: name.clone(),
+                            version: text("CFBundleShortVersionString"), team: team.into(), ids,
+                            cert_serial: shared.cert.serial.clone(), installed_at: now(), ..Default::default() };
+    let mut list = installed();
+    list.retain(|e| e.bundle_id != bundle_id);
+    list.push(entry);
+    save_installed(&list);
+    logf!("apps: adopted {bundle_id}");
+    Ok(json!(format!("Selo keeps {name} refreshed now. Refresh it once to check.")))
 }
 
 /// What Selo keeps: IPAs kept for apps' full refresh, other downloads
@@ -1145,16 +1370,16 @@ pub async fn jit_pid(bundle_id: &str, pid: Option<u64>, script_name: Option<&str
         Driver::Universal => "universal".to_string(), Driver::Legacy => "legacy".into(),
         Driver::Custom(s) => format!("its own script, {} bytes", s.len()) });
     let session = jit_session().await?;
-    let serving = |on: bool| super::keep_alive(on);
+    let host = super::jit_host(&|t| step(t), &super::serving);
     match pid {
-        Some(pid) => crate::device::jit::serve_pid(&session, pid, &name, driver, &|t| step(t), &serving).await,
+        Some(pid) => crate::device::jit::serve(&session, pid, &name, &driver, &host).await,
         // LiveContainer names itself, not a process (StikDebug finds it).
         None => {
             let app_path = services::installed_apps(&session).await?.iter()
                 .find(|d| d.get("CFBundleIdentifier").and_then(Value::as_string) == Some(bundle_id))
                 .and_then(|d| d.get("Path")).and_then(Value::as_string).map(str::to_string)
                 .ok_or_else(|| format!("{bundle_id} is not on this device."))?;
-            crate::device::jit::serve_running(&session, &app_path, &name, &driver, &|t| step(t), &serving).await
+            crate::device::jit::serve_running(&session, &app_path, &name, &driver, &host).await
         }
     }.map(Json::String)
 }
@@ -1203,6 +1428,21 @@ mod tests {
         assert_eq!(order, [("com.google.ios.youtube.T", true, true), ("com.google.ios.youtube2.T", false, true),
                            ("com.google.ios.youtubemusic.T", false, false), ("com.gone.T", false, false),
                            ("com.other.T", true, false)]);
+    }
+
+    #[test]
+    fn install_requests_carry_the_changes() {
+        let o = Options::from_request(&json!({"removeExtensions": true, "name": " Mine ", "customId": "a.b", "anyDevice": true,
+                                              "tweaks": ["/tmp/T.deb"], "dropEntitlements": ["get-task-allow"]}));
+        assert!(o.remove_extensions && !o.increased_memory && o.custom.any_device);
+        assert_eq!((o.custom.name.as_str(), o.custom.bundle_id.as_str(), o.custom.version.as_str()), ("Mine", "a.b", ""));
+        assert_eq!(o.custom.tweaks, [Tweak { path: "/tmp/T.deb".into(), load: true }]);
+        assert_eq!(o.custom.drop_entitlements, ["get-task-allow"]);
+        let old: Installed = serde_json::from_str(r#"{"bundle_id":"a","original_id":"a","name":"A","version":"1","source_url":"",
+            "ipa_path":"","team":"T","expires":0,"installed_at":0,"remove_extensions":false,"icon_url":"","ids":{},"kind":"",
+            "cert_serial":"","store_key":"","origin":"","channel":"","lc_cert":""}"#).unwrap();
+        assert_eq!(old.custom, Custom::default());
+        assert!(keep_tweaks(&[Tweak { path: "/nonexistent/T.dylib".into(), load: true }]).is_err());
     }
 
     #[test]

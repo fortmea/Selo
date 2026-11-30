@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var account: Account?
     @State private var signingIn = false
     @State private var signingOut = false
+    @State private var forgetting: Account.Other?
     @State private var items: [DeliveredItem] = []
     @State private var identity: InstalledIdentity?
     @State private var device: DeviceStatus?
@@ -37,12 +38,34 @@ struct SettingsView: View {
                 } footer: {
                     Text("Your password goes to Apple only; Selo never keeps it.")
                 }
+                Section {
+                    ForEach(account?.others ?? []) { other in
+                        Button {
+                            Task { await core.run("Apple ID", ["op": "switchAccount", "email": other.email]) }
+                        } label: {
+                            LabeledContent(other.email, value: other.team.map { "\($0.name) (\($0.free ? "free" : "paid"))" } ?? "")
+                        }
+                        .swipeActions { Button("Forget", role: .destructive) { forgetting = other } }
+                    }
+                    if account?.signedIn == true { Button("Add Another Apple ID") { signingIn = true } }
+                } header: {
+                    Text("Other Apple IDs")
+                } footer: {
+                    Text("Tap one to sign with it. Refreshing renews each app with the Apple ID that signed it: three apps per free Apple ID.")
+                }
                 Section("Signing") {
                     NavigationLink("Certificates") { CertificatesView(core: core) }
                     NavigationLink("App IDs") { AppIDsView(core: core) }
                     Button("Give LiveContainer the Certificate") { Task { await core.run("Certificate", ["op": "giveCertificate"]) } }
                 }
                 .disabled(account?.signedIn != true)
+                Section("On this device") {
+                    NavigationLink("All Apps") { DeviceAppsView(core: core) }
+                    NavigationLink("Backups") { BackupsView(core: core) }
+                    NavigationLink("Crash Logs") { CrashLogsView(core: core) }
+                    NavigationLink("Device Log") { DeviceLogView(core: core) }
+                    NavigationLink("Make a Source") { MakeSourceView(core: core) }
+                }
                 Section {
                     NavigationLink("JIT with LiveContainer") { JITHelpView() }
                     if let pairing { ShareLink("Export the Pairing File", item: pairing) }
@@ -114,6 +137,16 @@ struct SettingsView: View {
                 Button("Sign Out", role: .destructive) { Task { await core.run("Signing out", ["op": "signOut"]) } }
             } message: {
                 Text("Installed apps keep working until they end; refreshing needs you signed in.")
+            }
+            .confirmationDialog("Forget \(forgetting?.email ?? "")?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+                                titleVisibility: .visible) {
+                Button("Forget", role: .destructive) {
+                    if let other = forgetting { Task { await core.run("Apple ID", ["op": "forgetAccount", "email": other.email]) } }
+                    forgetting = nil
+                }
+                Button("Cancel", role: .cancel) { forgetting = nil }
+            } message: {
+                Text("Selo forgets its sign-in and signing key. Apps it signed stop being refreshed until you sign in with it again.")
             }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

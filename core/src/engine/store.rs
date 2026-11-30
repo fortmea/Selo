@@ -622,6 +622,46 @@ pub fn updates(list: &[Installed]) -> BTreeMap<String, String> {
     }).collect()
 }
 
+/// An AltSource of apps Selo keeps the IPAs of (034): a folder with the
+/// source's apps.json and the IPAs, for the user to put on a web server at
+/// `base_url` (each IPA's link is `base_url` + its file name).
+pub fn make_source(name: &str, identifier: &str, base_url: &str, bundle_ids: &[String], folder: &str) -> Result<Json, String> {
+    let (name, base_url) = (name.trim(), base_url.trim().trim_end_matches('/'));
+    if name.is_empty() || !base_url.starts_with("http") {
+        return Err("The source needs a name and the link where it will be (https://…).".into());
+    }
+    let dir = std::path::Path::new(folder).join(name.replace('/', "-"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut apps = Vec::new();
+    for e in super::apps::installed().into_iter().filter(|e| bundle_ids.contains(&e.bundle_id)) {
+        let ipa = std::path::Path::new(&e.ipa_path);
+        let Ok(meta) = std::fs::metadata(ipa) else { continue };
+        let file = format!("{}-{}.ipa", e.original_id, e.version).replace(['/', ' '], "-");
+        let target = dir.join(&file);
+        if std::fs::hard_link(ipa, &target).is_err() {
+            std::fs::copy(ipa, &target).map_err(|e| e.to_string())?;
+        }
+        let date = super::apps::date(e.installed_at);
+        apps.push(json!({
+            "name": e.name, "bundleIdentifier": e.original_id, "developerName": "", "iconURL": e.icon_url,
+            "localizedDescription": "",
+            "versions": [{"version": e.version, "date": date, "downloadURL": format!("{base_url}/{file}"), "size": meta.len()}],
+        }));
+    }
+    if apps.is_empty() {
+        return Err("None of these apps has its IPA kept by Selo.".into());
+    }
+    let identifier = if identifier.trim().is_empty() { format!("io.github.selo.{}", name.to_lowercase().replace(' ', "-")) }
+                     else { identifier.trim().to_string() };
+    let source = json!({"name": name, "identifier": identifier, "sourceURL": format!("{base_url}/apps.json"),
+                        "apps": apps, "news": []});
+    let text = serde_json::to_vec_pretty(&source).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("apps.json"), text).map_err(|e| e.to_string())?;
+    logf!("source: made {name} with {} apps", apps.len());
+    Ok(json!({"path": dir}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

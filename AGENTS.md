@@ -24,7 +24,7 @@ computations and installs held the page up ("BariStore is not running")
 while the program still ran. A native app has threads, real sockets, the
 CPU's AES/SHA instructions, direct file access and its own UI.
 
-Status (2026-11-29): features tracked in specs/roadmap.md. 002 (the
+Status (2026-11-30): features tracked in specs/roadmap.md; 027–035 and a JIT fix built, untested on device (batch 3: specs/027-signing-options/quickstart.md). 002 (the
 rootshell installer) is confirmed on a device (owner installed Selo with it,
 alpha.5). 001, 003 and 004–010 (Apple ID in the app, installing IPAs,
 refresh, AltSources, App IDs and certificates, JIT, companion apps) are built
@@ -100,6 +100,9 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   THIRD_PARTY_NOTICES.md. The list is in docs/sources.md.
 - Everything in English (owner, 2026-11-29): code, comments, commits,
   docs, the app's UI and the installer's lines; the owner writes Portuguese.
+  The app's screens also come in Brazilian Portuguese (035, owner 2026-11-30):
+  `app/Selo/Localizable.xcstrings`; add every new UI string there. The core's
+  steps and errors stay in English.
 - Repository `fortmea/Selo` (public), the `fortmea` account in `gh` (not
   the active one: `GH_TOKEN=$(gh auth token --user fortmea)`); commits as
   `fortmea <33238565+fortmea@users.noreply.github.com>`. GitHub Pages
@@ -192,6 +195,12 @@ LocalDevVPN), sources, updates, LiveContainer, certificates, App IDs.
   hour per address without a token). Releases now come from releases.json
   on the site, refreshed by the Pages workflow (every 6 hours and after
   each release); the API is only a fallback.
+
+- 2026-11-30 (code review, not device-proven): JIT broke with alpha.15's
+  "a newer request replaces the session": the old session was dropped with
+  the debugger attached (debugserver may end the app when its connection
+  goes). A cancelled JIT session (or log recording) now stops itself: the
+  app is interrupted (0x03) and detached ("D") before the task ends.
 
 ## Facts carried over from BariStore (device-proven unless marked)
 

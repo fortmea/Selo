@@ -9,9 +9,17 @@ struct Account: Decodable, Equatable {
         let free: Bool
     }
 
+    /// Another Apple ID Selo keeps (033).
+    struct Other: Decodable, Equatable, Identifiable {
+        let email: String
+        let team: Team?
+        var id: String { email }
+    }
+
     let signedIn: Bool
     let email: String?
     let team: Team?
+    let others: [Other]
 }
 
 struct AppItem: Decodable, Identifiable, Equatable {
@@ -38,11 +46,55 @@ struct AppItem: Decodable, Identifiable, Equatable {
 }
 
 struct IPAInfo: Decodable, Equatable {
+    /// An entitlement the app asks for; `free`: a free team's profile grants it.
+    struct Entitlement: Decodable, Equatable, Identifiable {
+        let key: String
+        let free: Bool
+        var id: String { key }
+    }
+
     let name: String
     let bundleId: String
     let version: String
     let extensions: Int
     let removable: Int
+    let entitlements: [Entitlement]
+}
+
+/// An app on the device, whoever installed it (032).
+struct DeviceApp: Decodable, Identifiable, Equatable {
+    let bundleId: String
+    let name: String
+    let version: String
+    let team: String
+    let size: UInt64
+    let appStore: Bool
+    /// Selo installed or adopted it.
+    let managed: Bool
+    /// One of the user's Apple IDs signed it.
+    let ours: Bool
+    var id: String { bundleId }
+}
+
+/// A file Selo made (a backup, a recorded log).
+struct SavedFile: Decodable, Identifiable, Equatable {
+    let name: String
+    let path: String
+    let size: UInt64
+    var id: String { path }
+}
+
+/// A crash report on the device.
+struct CrashLog: Decodable, Identifiable, Equatable {
+    let path: String
+    let name: String
+    let size: UInt64
+    var id: String { path }
+}
+
+struct CrashText: Decodable, Equatable {
+    let path: String
+    let text: String
 }
 
 struct Catalog: Decodable, Equatable {

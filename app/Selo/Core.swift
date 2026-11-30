@@ -135,7 +135,7 @@ final class Core {
     }
 
     /// A task's value: a sentence, or anything else (shown as "Done.").
-    private struct Message: Decodable {
+    struct Message: Decodable {
         let text: String?
         init(from decoder: Decoder) throws {
             text = try? decoder.singleValueContainer().decode(String.self)
